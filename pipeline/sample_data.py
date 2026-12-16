@@ -4,21 +4,20 @@ Used by tests, CI and `make sample` so the whole pipeline runs without
 network access. The numbers are generated, not real market data. Every
 chart built from them is labeled SAMPLE DATA.
 
-The files mimic the real ones closely enough to exercise the parser: quoted
-upper-case headers, extra regions and property types that must be filtered
-out, and seasonally adjusted duplicates.
+The files copy the real Redfin Data Center format closely enough to exercise
+the parser: spaced upper-case headers with units, percent values in percent
+units, "NA" for missing values, extra regions and an unused column that must be
+dropped, seasonally adjusted rows with no price, and a newest month where only
+prices have been published yet.
 """
 
 from __future__ import annotations
 
 import csv
-import gzip
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-
-from pipeline import config
 
 SEED = 7
 MONTHS = pd.date_range("2019-01-01", "2026-10-01", freq="MS")
@@ -74,45 +73,48 @@ def _region_rows(region: str, rng: np.random.Generator) -> list[dict]:
     sold = (600 * scale * (1.08 - 0.22 * rebuild / 0.55) * season * rng.uniform(0.93, 1.07, len(MONTHS))).round()
     rows = []
     for i, m in enumerate(MONTHS):
-        yoy = price[i] / price[i - 12] - 1 if i >= 12 else ""
+        yoy = (price[i] / price[i - 12] - 1) * 100 if i >= 12 else None
         end = (m + pd.offsets.MonthEnd(0)).date()
         mos = inventory[i] / sold[i]
+        newest = i == len(MONTHS) - 1  # Redfin publishes price first; other metrics follow later
+        na = lambda v: "NA" if newest else v  # noqa: E731
         row = {
-            "PERIOD_BEGIN": m.date().isoformat(),
-            "PERIOD_END": end.isoformat(),
-            "PERIOD_DURATION": "30",
-            "REGION_TYPE": level,
-            "REGION": region,
-            "STATE_CODE": state,
-            "PROPERTY_TYPE": config.PROPERTY_TYPE,
-            "IS_SEASONALLY_ADJUSTED": "false",
-            "MEDIAN_SALE_PRICE": f"{price[i]:.0f}",
-            "MEDIAN_SALE_PRICE_YOY": f"{yoy:.6f}" if yoy != "" else "",
-            "MEDIAN_LIST_PRICE": f"{price[i] * 1.02:.0f}",
-            "MEDIAN_PPSF": f"{price[i] / 1900:.1f}",
-            "HOMES_SOLD": f"{sold[i]:.0f}",
-            "PENDING_SALES": f"{sold[i] * 1.05:.0f}",
-            "NEW_LISTINGS": f"{sold[i] * 1.1:.0f}",
-            "INVENTORY": f"{inventory[i]:.0f}",
-            "MONTHS_OF_SUPPLY": f"{mos:.1f}",
-            "MEDIAN_DOM": f"{max(6, 12 * mos + rng.normal(0, 3)):.0f}",
-            "AVG_SALE_TO_LIST": f"{1.0 + 0.012 * (2.5 - mos) + rng.normal(0, 0.002):.4f}",
-            "SOLD_ABOVE_LIST": f"{min(0.7, max(0.05, 0.25 + 0.12 * (2.5 - mos))):.4f}",
-            "PRICE_DROPS": f"{min(0.45, max(0.03, 0.05 + 0.05 * mos)):.4f}",
-            "LAST_UPDATED": "2026-11-15 00:00:00",
-            "PARENT_METRO_REGION": "",
+            "LAST UPDATED": "2026-11-15",
+            "FREQUENCY": "Monthly",
+            "PERIOD BEGIN": m.date().isoformat(),
+            "PERIOD END": end.isoformat(),
+            "REGION ID": str(abs(hash(region)) % 100000),
+            "REGION TYPE": level.title(),
+            "REGION NAME": region,
+            "IS SEASONALLY ADJUSTED": "false",
+            "HOMES SOLD": na(f"{sold[i]:.0f}"),
+            "MEDIAN SALE PRICE NSA ($)": f"{price[i]:.0f}",
+            "MEDIAN SALE PRICE NSA YOY (%)": f"{yoy:.2f}" if yoy is not None else "NA",
+            "MEDIAN DAYS ON MARKET (DAYS)": na(f"{max(6, 12 * mos + rng.normal(0, 3)):.0f}"),
+            "AVERAGE SALE TO LIST RATIO (%)": na(f"{100 * (1.0 + 0.012 * (2.5 - mos)) + rng.normal(0, 0.2):.2f}"),
+            "NEW LISTINGS": na(f"{sold[i] * 1.1:.0f}"),
+            "ACTIVE LISTINGS": na(f"{inventory[i] * 1.05:.0f}"),
+            "INVENTORY": na(f"{inventory[i]:.0f}"),
+            "PENDING SALES": na(f"{sold[i] * 1.05:.0f}"),
+            "MEDIAN NEW LISTING PRICE ($)": na(f"{price[i] * 1.02:.0f}"),
+            "MEDIAN SALE PRICE PER SQ.FT. ($)": na(f"{price[i] / 1900:.0f}"),
+            "MONTHS OF SUPPLY": na(f"{mos:.1f}"),
+            "SHARE SOLD ABOVE LIST (%)": na(f"{100 * min(0.7, max(0.05, 0.25 + 0.12 * (2.5 - mos))):.2f}"),
+            "AGE OF INVENTORY (DAYS)": na(f"{40 + 10 * mos:.0f}"),  # unused column the extract must drop
         }
+        if level == "county":
+            row["METRO"] = "Atlanta, GA metro area" if state == "GA" else ""
         rows.append(row)
-        # rows the extract step must ignore
-        rows.append({**row, "PROPERTY_TYPE": "Townhouse", "MEDIAN_SALE_PRICE": f"{price[i] * 0.8:.0f}"})
-        rows.append({**row, "IS_SEASONALLY_ADJUSTED": "true"})
+        # seasonally adjusted rows carry no NSA price; staging must drop them
+        rows.append({**row, "IS SEASONALLY ADJUSTED": "true", "MEDIAN SALE PRICE NSA ($)": "NA"})
     return rows
 
 
-def _write_tsv_gz(rows: list[dict], dest: Path) -> Path:
+def _write_csv(rows: list[dict], dest: Path) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
-    with gzip.open(dest, "wt", newline="") as fh:
-        writer = csv.DictWriter(fh, fieldnames=list(rows[0]), delimiter="\t", quoting=csv.QUOTE_ALL)
+    fields = list(dict.fromkeys(k for r in rows for k in r))
+    with open(dest, "w", newline="") as fh:
+        writer = csv.DictWriter(fh, fieldnames=fields, restval="NA")
         writer.writeheader()
         writer.writerows(rows)
     return dest
@@ -159,7 +161,7 @@ def write_landing_files(folder: Path) -> dict[str, Path]:
     fred.parent.mkdir(parents=True, exist_ok=True)
     fred.write_text(_fred_rows())
     return {
-        "metro": _write_tsv_gz(metro_rows, folder / "redfin_metro_market_tracker.tsv000.gz"),
-        "county": _write_tsv_gz(county_rows, folder / "county_market_tracker.tsv000.gz"),
+        "metro": _write_csv(metro_rows, folder / "top_50_metros.csv"),
+        "county": _write_csv(county_rows, folder / "counties_in_top_50_metros.csv"),
         "fred": fred,
     }

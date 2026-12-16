@@ -5,6 +5,7 @@
 with market as (
     select month_start, region, display_name, region_level, is_focus, median_sale_price
     from {{ ref('fct_market_monthly') }}
+    where median_sale_price is not null
 ),
 
 rates as (

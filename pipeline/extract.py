@@ -1,8 +1,8 @@
 """Extract: download source files and keep only the rows this project uses.
 
-Redfin's tracker files are large gzip'd TSVs covering every US region, so they
-are downloaded to disk once and then filtered in chunks. Memory use stays flat
-no matter how big the file gets.
+Redfin's Data Center files are large CSVs covering every region of a given
+type, so they are downloaded to disk once and then filtered in chunks. Memory
+use stays flat no matter how big the file gets.
 """
 
 from __future__ import annotations
@@ -53,18 +53,27 @@ def download(url: str, dest: Path, force: bool = False) -> Path:
 
 
 def normalize_columns(columns: list[str]) -> list[str]:
-    """Redfin headers are upper case and sometimes quoted: 'PERIOD_BEGIN' -> period_begin."""
-    return [c.strip().strip('"').strip().lower() for c in columns]
+    """Map Redfin's spaced headers to warehouse names: 'MEDIAN SALE PRICE NSA ($)' -> median_sale_price.
+
+    Matching ignores case, surrounding quotes and repeated spaces. Headers this
+    project doesn't use are kept in a cleaned form and dropped later.
+    """
+    lookup = {" ".join(k.split()).upper(): v for k, v in config.COLUMN_MAP.items()}
+    out = []
+    for c in columns:
+        key = " ".join(c.strip().strip('"').split()).upper()
+        out.append(lookup.get(key, key.lower()))
+    return out
 
 
 def filter_redfin(path: Path, source: config.RedfinSource) -> pd.DataFrame:
-    """Read a Redfin tracker file in chunks and keep the configured regions only."""
+    """Read a Redfin Data Center file in chunks and keep the configured regions only."""
     wanted = set(source.regions)
     kept: list[pd.DataFrame] = []
     rows_scanned = 0
     reader = pd.read_csv(
         path,
-        sep="\t",
+        sep=",",
         compression="infer",
         dtype=str,
         chunksize=config.CHUNK_ROWS,
@@ -77,11 +86,7 @@ def filter_redfin(path: Path, source: config.RedfinSource) -> pd.DataFrame:
             if missing:
                 raise SchemaError(f"{path.name} is missing required columns: {missing}")
         rows_scanned += len(chunk)
-        mask = (
-            chunk["region_type"].str.lower().eq(source.region_type)
-            & chunk["region"].isin(wanted)
-            & chunk["property_type"].eq(config.PROPERTY_TYPE)
-        )
+        mask = chunk["region_type"].str.lower().eq(source.region_type) & chunk["region"].isin(wanted)
         if mask.any():
             cols = [c for c in config.REDFIN_COLUMNS if c in chunk.columns]
             kept.append(chunk.loc[mask, cols])
@@ -132,7 +137,7 @@ def run(sample: bool = False, force: bool = False) -> dict[str, Path]:
     else:
         files = {}
         for src in config.REDFIN_SOURCES:
-            dest = config.LANDING_DIR / "redfin" / today / src.file_name
+            dest = config.LANDING_DIR / "redfin" / today / src.file_name.replace("/", "_")
             files[src.name] = download(src.url, dest, force=force)
         files["fred"] = download(config.FRED_URL, config.LANDING_DIR / "fred" / today / "MORTGAGE30US.csv", force)
 

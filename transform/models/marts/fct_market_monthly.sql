@@ -18,7 +18,8 @@ select
     {{ yoy_change('m.median_sale_price', 'm.region', 'm.month_start') }}
                                                         as median_sale_price_yoy,
     m.median_sale_price_yoy_reported,
-    m.median_list_price,
+    m.median_new_listing_price,
+    m.active_listings,
     m.median_price_per_sqft,
     m.homes_sold,
     m.pending_sales,
@@ -28,8 +29,8 @@ select
     m.median_days_on_market,
     m.avg_sale_to_list,
     m.share_sold_above_list,
-    m.share_with_price_drops,
     case
+        when m.months_of_supply is null then null
         when m.months_of_supply < 4 then 'Favors sellers'
         when m.months_of_supply <= 6 then 'Balanced'
         else 'Favors buyers'

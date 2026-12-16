@@ -18,8 +18,8 @@ models:
                 to: ref('target_regions')
                 field: region
       - name: median_sale_price
+        description: Can be null in a month Redfin had too few sales to report a median.
         tests:
-          - not_null
           - in_range:
               arguments: {min_value: 20000, max_value: 5000000}
       - name: median_sale_price_yoy

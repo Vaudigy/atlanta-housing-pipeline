@@ -13,8 +13,8 @@
 <h1>Atlanta Housing Market Pipeline</h1>
 <p class="sub">Monthly market data for metro Atlanta, its core counties, and five peer metros. Data through {as_of}.</p>
 {banner}
-<h2>Market snapshot, {as_of}</h2>
-<div class="wrap"><table><thead><tr><th>Region</th><th>Median price</th><th>YoY</th><th>Months of supply</th>
+<h2>Market snapshot</h2><p class="sub">Latest complete month for each region.{snapshot_note}</p>
+<div class="wrap"><table><thead><tr><th>Region</th><th>Month</th><th>Median price</th><th>YoY</th><th>Months of supply</th>
 <th>Median days on market</th><th>Sale-to-list</th><th>Condition</th><th>Monthly payment</th></tr></thead><tbody>{rows}</tbody></table></div>
 <h2>Price growth by metro</h2><p class="sub">Median sale price vs. the same month a year earlier. Hover for values; click a legend item to hide it.</p><div id="growth"></div>
 <h2>Metro Atlanta counties</h2><p class="sub">Median sale price, all residential.</p><div id="counties"></div>

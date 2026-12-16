@@ -255,7 +255,8 @@ def chart_payment_by_region(d, sample) -> Path:
     ax.xaxis.set_major_formatter(mtick.FuncFormatter(lambda v, _: f"${v:,.0f}"))
     ax.set_xlim(0, s.monthly_payment.max() * 1.15)
     as_of = s.as_of_month.max()
-    ax.set_title(f"Monthly payment on the median home, {as_of:%B %Y}")
+    when = f"{as_of:%B %Y}" if s.as_of_month.nunique() == 1 else "latest complete month per region"
+    ax.set_title(f"Monthly payment on the median home, {when}")
     ax.text(
         0,
         1.02,
@@ -342,12 +343,21 @@ def build_dashboard(d, sample) -> Path:
     table = s.sort_values(["region_level", "display_name"], ascending=[False, True])
     rows = "".join(
         f"<tr><td>{r.display_name}{' (county)' if r.region_level == 'county' else ''}</td>"
+        f"<td>{r.as_of_month:%b %Y}</td>"
         f"<td>${r.median_sale_price:,.0f}</td><td>{r.median_sale_price_yoy:+.1%}</td>"
         f"<td>{r.months_of_supply:.1f}</td><td>{r.median_days_on_market:.0f}</td>"
         f"<td>{r.avg_sale_to_list:.1%}</td><td>{r.market_condition}</td><td>${r.monthly_payment:,.0f}</td></tr>"
         for r in table.itertuples()
     )
     as_of = s.as_of_month.max()
+    snapshot_note = (
+        ""
+        if s.as_of_month.nunique() == 1
+        else (
+            " Some regions' newest months are still missing supply data, so each row shows that region's"
+            " latest complete month."
+        )
+    )
     banner = (
         (
             '<div class="banner">SAMPLE DATA: these are synthetic numbers used to test the pipeline, '
@@ -357,7 +367,9 @@ def build_dashboard(d, sample) -> Path:
         else ""
     )
     payload = {k: json.loads(v.to_json()) for k, v in figs.items()}
-    html = TEMPLATE.format(banner=banner, as_of=f"{as_of:%B %Y}", rows=rows, figs=json.dumps(payload))
+    html = TEMPLATE.format(
+        banner=banner, as_of=f"{as_of:%B %Y}", rows=rows, figs=json.dumps(payload), snapshot_note=snapshot_note
+    )
     out = config.DOCS_DIR / "index.html"
     out.write_text(html)
     return out

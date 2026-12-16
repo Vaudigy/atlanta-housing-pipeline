@@ -1,8 +1,14 @@
--- Latest month for each region with the headline numbers, for the dashboard's summary table.
+-- Latest complete month for each region, for the dashboard's summary table.
+-- Redfin publishes the newest month's prices before its supply and speed metrics,
+-- so "complete" means price, months of supply, days on market and sale-to-list are all present.
 
 with latest as (
     select *
     from {{ ref('fct_market_monthly') }}
+    where median_sale_price is not null
+      and months_of_supply is not null
+      and median_days_on_market is not null
+      and avg_sale_to_list is not null
     qualify row_number() over (partition by region order by month_start desc) = 1
 )
 

@@ -1,11 +1,11 @@
 # Monthly real-data run: pulls the latest Redfin and FRED data, rebuilds the warehouse,
 # runs every dbt test, re-renders the charts, and commits them if anything changed.
-# Redfin refreshes its tracker around the middle of each month.
+# Redfin refreshes its Housing Market Tracker early in each month (e.g. Dec 3, 2026).
 name: Monthly data refresh
 
 on:
   schedule:
-    - cron: "17 14 20 * *"   # 20th of each month, 14:17 UTC
+    - cron: "17 14 10 * *"   # 10th of each month, 14:17 UTC
   workflow_dispatch:          # run it by hand from the Actions tab
 
 permissions:
@@ -16,8 +16,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
           cache: pip
