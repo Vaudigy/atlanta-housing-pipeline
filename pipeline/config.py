@@ -24,7 +24,12 @@ REDFIN_BASE = os.getenv(
     "REDFIN_BASE_URL",
     "https://redfin-public-data.s3.us-west-2.amazonaws.com/redfin_data_center",
 )
-FRED_URL = os.getenv("FRED_URL", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US")
+# 30-year fixed mortgage rate, weekly. Freddie Mac publishes the survey itself;
+# FRED mirrors it. Tried in order until one answers.
+RATE_SOURCES = (
+    os.getenv("FREDDIE_MAC_URL", "https://www.freddiemac.com/pmms/docs/PMMS_history.csv"),
+    os.getenv("FRED_URL", "https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US"),
+)
 
 
 @dataclass(frozen=True)

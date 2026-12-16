@@ -16,7 +16,7 @@ An end-to-end ELT pipeline that pulls public housing and mortgage-rate data ever
 flowchart LR
     subgraph Sources
         R[Redfin Data Center<br/>Housing Market Tracker<br/>monthly CSV, metro + county]
-        F[FRED / Freddie Mac<br/>30-yr fixed rate, weekly CSV]
+        F[Freddie Mac PMMS<br/>FRED as fallback<br/>30-yr fixed rate, weekly CSV]
     end
     subgraph Extract["Extract (Python)"]
         D[Streaming download<br/>retries, atomic writes]
@@ -126,7 +126,7 @@ docs/                rendered charts and dashboard (served by GitHub Pages)
 ## Data sources
 
 - **Redfin Data Center** Housing Market Tracker (`redfin_data_center/housing_market/monthly/`). Redfin allows non-commercial use with attribution to Redfin.
-- **Freddie Mac Primary Mortgage Market Survey**, 30-year fixed, via FRED (series `MORTGAGE30US`).
+- **Freddie Mac Primary Mortgage Market Survey**, 30-year fixed, downloaded from Freddie Mac directly, with FRED (series `MORTGAGE30US`) as a fallback if Freddie Mac doesn't answer.
 
 ## Possible next steps
 

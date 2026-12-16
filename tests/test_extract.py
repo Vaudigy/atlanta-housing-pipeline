@@ -44,12 +44,55 @@ def test_missing_required_column_raises(tmp_path):
 
 
 @pytest.mark.parametrize("header", ["observation_date,MORTGAGE30US", "DATE,MORTGAGE30US"])
-def test_parse_fred_accepts_both_header_styles(header):
-    df = extract.parse_fred(f"{header}\n2024-01-04,6.62\n2024-01-11,.\n")
-    assert list(df.columns) == ["observation_date", "rate_pct"]
-    assert df["rate_pct"].tolist() == ["6.62", "."]  # "." is kept here and dropped in dbt staging
+def test_parse_rates_reads_fred(header):
+    df = extract.parse_rates(f"{header}\n2024-01-04,6.62\n2024-01-11,.\n")
+    assert df.to_dict("list") == {"observation_date": ["2024-01-04", "2024-01-11"], "rate_pct": ["6.62", "."]}
 
 
-def test_parse_fred_rejects_unknown_columns():
+def test_parse_rates_reads_freddie_mac():
+    text = "date,pmms30,pmms30p,pmms15\n4/2/1971,7.33, ,\n12/10/2026,7.23,,6.51\n"
+    df = extract.parse_rates(text)
+    assert df.to_dict("list") == {"observation_date": ["1971-04-02", "2026-12-10"], "rate_pct": ["7.33", "7.23"]}
+
+
+def test_parse_rates_rejects_unknown_columns():
     with pytest.raises(extract.SchemaError):
-        extract.parse_fred("when,value\n2024-01-04,6.62\n")
+        extract.parse_rates("when,value\n2024-01-04,6.62\n")
+
+
+def test_download_first_falls_back(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_download(url, dest, force=False):
+        calls.append(url)
+        if "first" in url:
+            raise extract.requests.ConnectionError("timed out")
+        dest.write_text("ok")
+        return dest
+
+    monkeypatch.setattr(extract, "download", fake_download)
+    path, used = extract.download_first(("https://first", "https://second"), tmp_path / "r.csv")
+    assert used == "https://second" and calls == ["https://first", "https://second"]
+
+
+def test_live_run_wiring_without_network(monkeypatch, tmp_path):
+    """Exercise the live code path (not --sample) with downloads stubbed to local sample files."""
+    landing = sample_data.write_landing_files(tmp_path / "src")
+    freddie = tmp_path / "src" / "freddie.csv"
+    freddie.write_text("date,pmms30,pmms15\n1/4/2024,6.62,5.89\n1/11/2024,6.66,5.87\n")
+    by_name = {src.url: landing[src.name] for src in config.REDFIN_SOURCES}
+    by_name[config.RATE_SOURCES[0]] = freddie
+
+    def fake_download(url, dest, force=False):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(by_name[url].read_bytes())
+        return dest
+
+    monkeypatch.setattr(extract, "download", fake_download)
+    monkeypatch.setattr(config, "LANDING_DIR", tmp_path / "landing")
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    out = extract.run(sample=False)
+    rates = pd.read_parquet(out["fred_mortgage30"])
+    assert rates["observation_date"].tolist() == ["2024-01-04", "2024-01-11"]
+    assert rates["_source_url"].iloc[0] == config.RATE_SOURCES[0]
+    assert len(pd.read_parquet(out["redfin_market_tracker"])) > 0

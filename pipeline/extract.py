@@ -27,7 +27,8 @@ class SchemaError(RuntimeError):
 
 
 def _session() -> requests.Session:
-    retry = Retry(total=5, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))
+    # Few retries and short timeouts: a hung server should fail in about a minute, not hold the run.
+    retry = Retry(total=3, connect=3, read=1, backoff_factor=2, status_forcelist=(429, 500, 502, 503, 504))
     session = requests.Session()
     session.mount("https://", HTTPAdapter(max_retries=retry))
     session.headers["User-Agent"] = "atlanta-housing-pipeline (portfolio project)"
@@ -42,7 +43,7 @@ def download(url: str, dest: Path, force: bool = False) -> Path:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     log.info("Downloading %s", url)
-    with _session().get(url, stream=True, timeout=120) as resp:
+    with _session().get(url, stream=True, timeout=(15, 60)) as resp:
         resp.raise_for_status()
         with open(tmp, "wb") as fh:
             for block in resp.iter_content(chunk_size=1 << 20):
@@ -105,15 +106,37 @@ def filter_redfin(path: Path, source: config.RedfinSource) -> pd.DataFrame:
     return df
 
 
-def parse_fred(text: str) -> pd.DataFrame:
-    """FRED CSVs name the date column either DATE or observation_date."""
-    df = pd.read_csv(io.StringIO(text), dtype=str)
+def download_first(urls: tuple[str, ...], dest: Path, force: bool = False) -> tuple[Path, str]:
+    """Try each mirror in order; return the first file that downloads and the URL it came from."""
+    errors = []
+    for url in urls:
+        try:
+            return download(url, dest, force=force), url
+        except requests.RequestException as exc:
+            log.warning("Could not download %s (%s); trying the next source", url, exc.__class__.__name__)
+            errors.append(f"{url}: {exc}")
+    raise RuntimeError("Every rate source failed:\n" + "\n".join(errors))
+
+
+def parse_rates(text: str) -> pd.DataFrame:
+    """Weekly 30-year rate from either source, as observation_date (ISO) + rate_pct (text).
+
+    Freddie Mac: columns date (M/D/YYYY), pmms30.
+    FRED:        columns observation_date or DATE (YYYY-MM-DD), MORTGAGE30US.
+    """
+    df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
     df.columns = [c.strip().lower() for c in df.columns]
-    date_col = "observation_date" if "observation_date" in df.columns else "date"
-    value_col = "mortgage30us"
-    if date_col not in df.columns or value_col not in df.columns:
-        raise SchemaError(f"Unexpected FRED columns: {list(df.columns)}")
-    return df.rename(columns={date_col: "observation_date", value_col: "rate_pct"})[["observation_date", "rate_pct"]]
+    if {"date", "pmms30"} <= set(df.columns):
+        dates = pd.to_datetime(df["date"].str.strip(), format="%m/%d/%Y")
+        out = pd.DataFrame({"observation_date": dates.dt.strftime("%Y-%m-%d"), "rate_pct": df["pmms30"].str.strip()})
+    elif "mortgage30us" in df.columns:
+        date_col = "observation_date" if "observation_date" in df.columns else "date"
+        if date_col not in df.columns:
+            raise SchemaError(f"Unexpected FRED columns: {list(df.columns)}")
+        out = df.rename(columns={date_col: "observation_date", "mortgage30us": "rate_pct"})
+    else:
+        raise SchemaError(f"Unrecognized rate file columns: {list(df.columns)}")
+    return out[["observation_date", "rate_pct"]].reset_index(drop=True)
 
 
 def _stamp(df: pd.DataFrame, source_url: str, run_ts: str) -> pd.DataFrame:
@@ -139,7 +162,9 @@ def run(sample: bool = False, force: bool = False) -> dict[str, Path]:
         for src in config.REDFIN_SOURCES:
             dest = config.LANDING_DIR / "redfin" / today / src.file_name.replace("/", "_")
             files[src.name] = download(src.url, dest, force=force)
-        files["fred"] = download(config.FRED_URL, config.LANDING_DIR / "fred" / today / "MORTGAGE30US.csv", force)
+        files["fred"], rate_url = download_first(
+            config.RATE_SOURCES, config.LANDING_DIR / "rates" / today / "mortgage30.csv", force
+        )
 
     redfin_frames = []
     for src in config.REDFIN_SOURCES:
@@ -149,8 +174,8 @@ def run(sample: bool = False, force: bool = False) -> dict[str, Path]:
     outputs["redfin_market_tracker"] = config.RAW_DIR / "redfin_market_tracker.parquet"
     redfin.to_parquet(outputs["redfin_market_tracker"], index=False)
 
-    fred = parse_fred(Path(files["fred"]).read_text())
-    fred = _stamp(fred, "sample" if sample else config.FRED_URL, run_ts)
+    fred = parse_rates(Path(files["fred"]).read_text())
+    fred = _stamp(fred, "sample" if sample else rate_url, run_ts)
     outputs["fred_mortgage30"] = config.RAW_DIR / "fred_mortgage30.parquet"
     fred.to_parquet(outputs["fred_mortgage30"], index=False)
 
