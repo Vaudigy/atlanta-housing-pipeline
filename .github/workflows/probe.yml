@@ -1,0 +1,37 @@
+# Temporary: inspect Redfin's new Data Center files. Deleted after use.
+name: Probe Redfin files
+on:
+  push:
+    branches: [probe-redfin]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch samples
+        run: |
+          B=https://redfin-public-data.s3.us-west-2.amazonaws.com/redfin_data_center
+          mkdir -p probe
+          curl -sS -o probe/index.json "$B/index.json" -w "index %{http_code} %{size_download}\n" | tee probe/status.txt
+          file probe/index.json >> probe/status.txt
+          (gzip -dc probe/index.json > probe/index_unzipped.json 2>/dev/null && echo "index was gzip" >> probe/status.txt) || true
+          for f in housing_market/monthly/all_metros.csv housing_market/monthly/all_counties.csv; do
+            n=$(echo $f | tr / _)
+            curl -sS -o "probe/$n" "$B/$f" -w "$f %{http_code} %{size_download}\n" >> probe/status.txt
+            file "probe/$n" >> probe/status.txt
+            if gzip -t "probe/$n" 2>/dev/null; then gzip -dc "probe/$n" > "probe/$n.txt"; mv "probe/$n.txt" "probe/$n"; echo "$n was gzip" >> probe/status.txt; fi
+            head -3 "probe/$n" > "probe/$n.head"
+            grep -E "Atlanta|Cobb|Fulton|DeKalb|Gwinnett|Cherokee|Charlotte|Dallas|Nashville|Phoenix|Tampa" "probe/$n" | head -400 > "probe/$n.sample" || true
+            wc -l "probe/$n" >> probe/status.txt
+            rm "probe/$n"
+          done
+          curl -sS -o probe/fred.csv "https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US" -w "fred %{http_code} %{size_download}\n" >> probe/status.txt
+          head -3 probe/fred.csv > probe/fred.head; rm probe/fred.csv
+          ls -la probe >> probe/status.txt
+      - name: Commit samples
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add probe && git commit -m "probe results" && git push
