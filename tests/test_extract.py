@@ -1,0 +1,60 @@
+"""Unit tests for the extract step, run against the synthetic sample files."""
+
+from __future__ import annotations
+
+import gzip
+
+import pandas as pd
+import pytest
+
+from pipeline import config, extract, sample_data
+
+
+@pytest.fixture(scope="module")
+def landing(tmp_path_factory):
+    return sample_data.write_landing_files(tmp_path_factory.mktemp("landing"))
+
+
+def test_normalize_columns_handles_quotes_and_case():
+    assert extract.normalize_columns(['"PERIOD_BEGIN"', " Region ", "median_dom"]) == [
+        "period_begin",
+        "region",
+        "median_dom",
+    ]
+
+
+@pytest.mark.parametrize("source", config.REDFIN_SOURCES, ids=lambda s: s.name)
+def test_filter_keeps_only_configured_regions(landing, source):
+    df = extract.filter_redfin(landing[source.name], source)
+    assert set(df["region"]) == set(source.regions)  # noise regions dropped, none missing
+    assert set(df["property_type"]) == {config.PROPERTY_TYPE}  # townhouse rows dropped
+    assert list(df.columns) == list(config.REDFIN_COLUMNS)
+
+
+def test_filter_handles_small_chunks(landing, monkeypatch):
+    """Rows that straddle chunk boundaries must not be lost."""
+    src = config.REDFIN_SOURCES[0]
+    full = extract.filter_redfin(landing[src.name], src)
+    monkeypatch.setattr(config, "CHUNK_ROWS", 37)
+    chunked = extract.filter_redfin(landing[src.name], src)
+    pd.testing.assert_frame_equal(full.reset_index(drop=True), chunked.reset_index(drop=True))
+
+
+def test_missing_required_column_raises(tmp_path):
+    bad = tmp_path / "bad.tsv.gz"
+    with gzip.open(bad, "wt") as fh:
+        fh.write("PERIOD_BEGIN\tREGION\n2024-01-01\tAtlanta, GA metro area\n")
+    with pytest.raises(extract.SchemaError, match="missing required columns"):
+        extract.filter_redfin(bad, config.REDFIN_SOURCES[0])
+
+
+@pytest.mark.parametrize("header", ["observation_date,MORTGAGE30US", "DATE,MORTGAGE30US"])
+def test_parse_fred_accepts_both_header_styles(header):
+    df = extract.parse_fred(f"{header}\n2024-01-04,6.62\n2024-01-11,.\n")
+    assert list(df.columns) == ["observation_date", "rate_pct"]
+    assert df["rate_pct"].tolist() == ["6.62", "."]  # "." is kept here and dropped in dbt staging
+
+
+def test_parse_fred_rejects_unknown_columns():
+    with pytest.raises(extract.SchemaError):
+        extract.parse_fred("when,value\n2024-01-04,6.62\n")

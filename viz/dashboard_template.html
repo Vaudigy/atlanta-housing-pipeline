@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlanta Housing Market Pipeline</title>
+<script src="https://cdn.jsdelivr.net/npm/plotly.js-dist-min@2.35.2/plotly.min.js"></script>
+<style>
+ body {{ font-family: Inter, Arial, sans-serif; color:#191919; max-width:1000px; margin:0 auto; padding:24px 16px; }}
+ h1 {{ margin:0 0 4px; font-size:26px; }} h2 {{ font-size:18px; margin:32px 0 2px; }}
+ .sub {{ color:#666; margin:0 0 8px; }} .banner {{ background:#fdecea; color:#a52714; padding:10px 14px; border-radius:6px; margin:12px 0; font-weight:600; }}
+ table {{ border-collapse:collapse; width:100%; font-size:14px; margin-top:8px; }}
+ th, td {{ text-align:right; padding:7px 8px; border-bottom:1px solid #eee; }} th:first-child, td:first-child, th:last-child {{ text-align:left; }}
+ th {{ color:#666; font-weight:600; }} .wrap {{ overflow-x:auto; }} footer {{ color:#666; font-size:12px; margin-top:28px; }}
+</style></head><body>
+<h1>Atlanta Housing Market Pipeline</h1>
+<p class="sub">Monthly market data for metro Atlanta, its core counties, and five peer metros. Data through {as_of}.</p>
+{banner}
+<h2>Market snapshot, {as_of}</h2>
+<div class="wrap"><table><thead><tr><th>Region</th><th>Median price</th><th>YoY</th><th>Months of supply</th>
+<th>Median days on market</th><th>Sale-to-list</th><th>Condition</th><th>Monthly payment</th></tr></thead><tbody>{rows}</tbody></table></div>
+<h2>Price growth by metro</h2><p class="sub">Median sale price vs. the same month a year earlier. Hover for values; click a legend item to hide it.</p><div id="growth"></div>
+<h2>Metro Atlanta counties</h2><p class="sub">Median sale price, all residential.</p><div id="counties"></div>
+<h2>Cost of the median Atlanta home</h2><p class="sub">Monthly principal + interest, 10% down, 30-year fixed at that month's average rate.</p><div id="afford"></div>
+<footer>Sources: Redfin Data Center (non-commercial use, with attribution to Redfin); Freddie Mac Primary Mortgage Market Survey via FRED (series MORTGAGE30US).
+Built by an automated pipeline: Python extract, DuckDB warehouse, dbt models and tests.</footer>
+<script>
+const figs = {figs};
+for (const [id, fig] of Object.entries(figs)) Plotly.newPlot(id, fig.data, fig.layout, {{responsive: true, displayModeBar: false}});
+</script></body></html>

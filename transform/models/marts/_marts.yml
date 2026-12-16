@@ -1,0 +1,66 @@
+version: 2
+
+models:
+  - name: fct_market_monthly
+    description: One row per region per month. Redfin market metrics joined to the region reference list.
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [region, month_start]
+    columns:
+      - name: month_start
+        tests: [not_null]
+      - name: region
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('target_regions')
+                field: region
+      - name: median_sale_price
+        tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 20000, max_value: 5000000}
+      - name: median_sale_price_yoy
+        description: Computed here from the monthly series; checked against Redfin's own YoY figure.
+        tests:
+          - in_range:
+              arguments: {min_value: -0.6, max_value: 1.0}
+      - name: months_of_supply
+        tests:
+          - in_range:
+              arguments: {min_value: 0, max_value: 36}
+      - name: avg_sale_to_list
+        tests:
+          - in_range:
+              arguments: {min_value: 0.8, max_value: 1.2}
+      - name: market_condition
+        tests:
+          - accepted_values:
+              arguments:
+                values: ["Favors sellers", "Balanced", "Favors buyers"]
+
+  - name: mart_affordability_monthly
+    description: Monthly principal + interest on the median home, 10% down, 30-year fixed at the month's average rate.
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [region, month_start]
+    columns:
+      - name: avg_rate_pct
+        tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 1, max_value: 20}
+      - name: monthly_payment
+        tests:
+          - not_null
+          - in_range:
+              arguments: {min_value: 100, max_value: 50000}
+
+  - name: mart_market_snapshot
+    description: Latest month of data for each region, with the headline numbers.
+    columns:
+      - name: region
+        tests: [unique, not_null]

@@ -1,0 +1,21 @@
+version: 2
+
+models:
+  - name: stg_redfin__market_tracker
+    description: Redfin rows cast to proper types. Not-seasonally-adjusted, 30-day periods only.
+    tests:
+      - unique_combination:
+          arguments:
+            columns: [region, month_start]
+    columns:
+      - name: month_start
+        tests: [not_null]
+  - name: stg_fred__mortgage_rates
+    description: Weekly 30-year fixed rate (Freddie Mac PMMS via FRED).
+    columns:
+      - name: week_date
+        tests: [unique, not_null]
+      - name: rate_pct
+        tests:
+          - in_range:
+              arguments: {min_value: 1, max_value: 20}

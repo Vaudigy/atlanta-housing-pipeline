@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: raw
+    schema: raw
+    description: Filtered source rows loaded by the Python extract/load step.
+    tables:
+      - name: redfin_market_tracker
+        description: Redfin Data Center monthly market tracker (metro + county files), All Residential only. Text columns, exactly as published.
+      - name: fred_mortgage30
+        description: Freddie Mac 30-year fixed mortgage average (FRED series MORTGAGE30US), weekly.
+      - name: load_audit
+        description: One row per table per load run.

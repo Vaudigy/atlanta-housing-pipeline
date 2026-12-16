@@ -1,0 +1,9 @@
+version: 2
+seeds:
+  - name: target_regions
+    description: The regions this project tracks. Edit this file to add or remove a metro or county.
+    config:
+      column_types: {region: varchar, region_level: varchar, display_name: varchar, is_focus: boolean}
+    columns:
+      - name: region
+        tests: [unique, not_null]

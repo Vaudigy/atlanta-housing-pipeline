@@ -1,0 +1,12 @@
+region,region_level,display_name,is_focus
+"Atlanta, GA metro area",metro,Atlanta,true
+"Charlotte, NC metro area",metro,Charlotte,false
+"Dallas, TX metro area",metro,Dallas,false
+"Nashville, TN metro area",metro,Nashville,false
+"Phoenix, AZ metro area",metro,Phoenix,false
+"Tampa, FL metro area",metro,Tampa,false
+"Cobb County, GA",county,Cobb,true
+"Fulton County, GA",county,Fulton,false
+"DeKalb County, GA",county,DeKalb,false
+"Gwinnett County, GA",county,Gwinnett,false
+"Cherokee County, GA",county,Cherokee,false
