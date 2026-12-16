@@ -4,7 +4,7 @@ An end-to-end ELT pipeline that pulls public housing and mortgage-rate data ever
 
 **Question it answers:** how is the Atlanta housing market moving compared with peer Sun Belt metros, and what does the median home actually cost a buyer each month at current rates?
 
-**[Open the interactive dashboard →](https://JAVAUN_GITHUB_USERNAME.github.io/atlanta-housing-pipeline/)**
+**[Open the interactive dashboard →](https://Vaudigy.github.io/atlanta-housing-pipeline/)**
 
 ![Atlanta price growth vs peer metros](docs/img/price_growth_vs_peers.png)
 
@@ -86,7 +86,7 @@ If a chart's footer says **SAMPLE DATA**, it was rendered from the synthetic tes
 ## Run it locally
 
 ```bash
-git clone https://github.com/JAVAUN_GITHUB_USERNAME/atlanta-housing-pipeline.git
+git clone https://github.com/Vaudigy/atlanta-housing-pipeline.git
 cd atlanta-housing-pipeline
 python -m venv .venv && source .venv/bin/activate
 make install
