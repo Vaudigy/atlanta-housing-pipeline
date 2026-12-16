@@ -1,0 +1,20 @@
+index 200 10174
+probe/index.json: JSON text data
+housing_market/monthly/all_metros.csv 200 80479542
+probe/housing_market_monthly_all_metros.csv: CSV ASCII text
+186665 probe/housing_market_monthly_all_metros.csv
+housing_market/monthly/all_counties.csv 200 226773247
+probe/housing_market_monthly_all_counties.csv: CSV ASCII text
+542219 probe/housing_market_monthly_all_counties.csv
+fred 200 47107
+total 396
+drwxr-xr-x  2 runner runner   4096 Dec 16 20:17 .
+drwxr-xr-x 10 runner runner   4096 Dec 16 20:16 ..
+-rw-r--r--  1 runner runner     62 Dec 16 20:17 fred.head
+-rw-r--r--  1 runner runner   3632 Dec 16 20:17 housing_market_monthly_all_counties.csv.head
+-rw-r--r--  1 runner runner 175376 Dec 16 20:17 housing_market_monthly_all_counties.csv.sample
+-rw-r--r--  1 runner runner   3585 Dec 16 20:17 housing_market_monthly_all_metros.csv.head
+-rw-r--r--  1 runner runner 189002 Dec 16 20:17 housing_market_monthly_all_metros.csv.sample
+-rw-r--r--  1 runner runner  10174 Dec 16 20:16 index.json
+-rw-r--r--  1 runner runner      0 Dec 16 20:16 index_unzipped.json
+-rw-r--r--  1 runner runner    395 Dec 16 20:17 status.txt
