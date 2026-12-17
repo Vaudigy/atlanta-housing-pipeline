@@ -16,8 +16,8 @@ sample:  ## extract + load synthetic sample data (no network)
 live:  ## extract + load the real Redfin and FRED data
 	$(PY) -m pipeline run
 
-transform:  ## build dbt models and run every data test
-	$(DBT) build --profiles-dir .
+transform:  ## build dbt models and run every data test (failing rows are saved for reporting)
+	$(DBT) build --profiles-dir . --store-failures
 
 charts:  ## render README charts and docs/index.html dashboard
 	$(PY) -m viz.charts
@@ -26,7 +26,7 @@ test:  ## unit + end-to-end tests
 	$(PY) -m pytest -q
 
 lint:  ## ruff lint + format check
-	ruff check pipeline viz tests && ruff format --check pipeline viz tests
+	ruff check pipeline viz tests scripts && ruff format --check pipeline viz tests scripts
 
 all: live transform charts  ## full real-data run
 

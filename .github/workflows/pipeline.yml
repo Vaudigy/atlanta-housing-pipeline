@@ -1,5 +1,7 @@
-# Monthly real-data run: pulls the latest Redfin and FRED data, rebuilds the warehouse,
+# Real-data run: pulls the latest Redfin and Freddie Mac data, rebuilds the warehouse,
 # runs every dbt test, re-renders the charts, and commits them if anything changed.
+# Runs monthly, by hand, and after any push that changes pipeline code, so every
+# fix is proven against live data instead of only against sample data.
 # Redfin refreshes its Housing Market Tracker early in each month (e.g. Dec 3, 2026).
 name: Monthly data refresh
 
@@ -7,14 +9,29 @@ on:
   schedule:
     - cron: "17 14 10 * *"   # 10th of each month, 14:17 UTC
   workflow_dispatch:          # run it by hand from the Actions tab
+  push:
+    branches: [main]
+    paths:
+      - "pipeline/**"
+      - "transform/**"
+      - "viz/**"
+      - "requirements.txt"
+      - ".github/workflows/pipeline.yml"
 
 permissions:
   contents: write
+
+concurrency:
+  group: data-refresh
+  cancel-in-progress: false
 
 jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash -o pipefail {0}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -22,12 +39,21 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: pip install -r requirements.txt
+      - name: Check sources are reachable and still in the expected format
+        run: python scripts/check_sources.py 2>&1 | tee preflight.log
       - name: Extract + load live data
-        run: make live
+        run: make live 2>&1 | tee extract.log
       - name: Transform + data tests
         run: make transform
       - name: Render charts and dashboard
-        run: make charts
+        run: make charts 2>&1 | tee charts.log
+      - name: Report what failed (as readable annotations)
+        if: failure()
+        run: |
+          for f in preflight.log extract.log charts.log; do
+            if [ -s "$f" ] && grep -qiE "error|traceback|failed" "$f"; then python scripts/report_failures.py log "$f"; fi
+          done
+          python scripts/report_failures.py dbt || true
       - name: Commit refreshed charts
         run: |
           git config user.name "github-actions[bot]"
@@ -36,6 +62,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Monthly data refresh: $(date -u +%Y-%m-%d)"
+            git commit -m "Data refresh: $(date -u +%Y-%m-%d)"
+            git pull --rebase origin main
             git push
           fi
