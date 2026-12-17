@@ -39,3 +39,17 @@ def test_footer_names_the_rate_source_actually_used():
         "via FRED"
     )
     assert charts.rate_source_label(["https://www.freddiemac.com/pmms/docs/PMMS_history.csv"]) == "Freddie Mac PMMS"
+
+
+def test_sample_charts_never_overwrite_published_docs(monkeypatch):
+    """Incident 15: a local sample run replaced the real charts in docs/."""
+    monkeypatch.delenv("DOCS_DIR", raising=False)
+    assert charts.output_dir(sample=True) == charts.SAMPLE_DOCS_DIR
+    assert "docs" not in charts.output_dir(sample=True).relative_to(charts.config.ROOT).parts[:1]
+    assert charts.output_dir(sample=False) == charts.config.DOCS_DIR
+
+
+def test_published_docs_are_not_sample_data():
+    """Whatever is committed in docs/ must come from a real (live or local) run."""
+    html = (charts.config.ROOT / "docs" / "index.html").read_text()
+    assert "SAMPLE DATA" not in html

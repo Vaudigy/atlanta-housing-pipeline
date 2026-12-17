@@ -19,10 +19,10 @@ select
     m.median_sale_price,
     m.median_sale_price / nullif(year_ago.median_sale_price, 0) - 1
                                                         as median_sale_price_yoy_computed,
-    -- For display: our value when the year-ago month is in the data, else Redfin's published one
-    -- (Redfin's history starts before ours, so this fills the first 12 months).
-    coalesce(median_sale_price_yoy_computed, m.median_sale_price_yoy_reported)
-                                                        as median_sale_price_yoy,
+    -- What charts show: only our own computed value, which the reconciliation test verifies.
+    -- Redfin's published YoY is kept for that test but never displayed on its own: its earliest
+    -- months include values like +365% (incident 16 in docs/INCIDENTS.md).
+    median_sale_price_yoy_computed                      as median_sale_price_yoy,
     m.median_sale_price_yoy_reported,
     m.median_new_listing_price,
     m.active_listings,

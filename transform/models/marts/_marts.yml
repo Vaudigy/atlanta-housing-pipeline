@@ -22,6 +22,13 @@ models:
         tests:
           - in_range:
               arguments: {min_value: 20000, max_value: 5000000}
+      - name: median_sale_price_yoy_reported
+        description: Redfin's published YoY, used only to reconcile our own. Its earliest months are noisy.
+        tests:
+          - in_range:
+              arguments: {min_value: -0.75, max_value: 3.0}
+              # Only recent months: Redfin's 2012 values (e.g. +365%) would otherwise warn on every run.
+              config: {severity: warn, where: "month_start >= current_date - interval 2 year"}
       - name: median_sale_price_yoy
         description: >
           Computed here from the monthly series; checked against Redfin's own YoY figure.
@@ -73,7 +80,8 @@ unit_tests:
     description: >
       Incident 10: year-over-year once used "12 rows back", so one missing month nulled
       or shifted every later comparison. With March 2025 missing, March 2026 has no
-      year-ago month and falls back to Redfin's value; April 2026 still compares to April 2025.
+      year-ago month and stays null (Redfin's 0.07 is NOT shown in its place, incident 16);
+      April 2026 still compares to April 2025.
     model: fct_market_monthly
     given:
       - input: ref('stg_redfin__market_tracker')
@@ -91,5 +99,5 @@ unit_tests:
         - {month_start: 2025-02-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: null}
         - {month_start: 2025-04-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: null}
         - {month_start: 2026-02-01, median_sale_price_yoy_computed: 0.5, median_sale_price_yoy: 0.5}
-        - {month_start: 2026-03-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: 0.07}
+        - {month_start: 2026-03-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: null}
         - {month_start: 2026-04-01, median_sale_price_yoy_computed: 0.25, median_sale_price_yoy: 0.25}

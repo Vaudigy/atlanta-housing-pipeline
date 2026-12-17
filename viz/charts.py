@@ -10,6 +10,7 @@ stamped SAMPLE DATA.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import duckdb
@@ -23,7 +24,19 @@ import pandas as pd  # noqa: E402
 
 from pipeline import config  # noqa: E402
 
-IMG_DIR = config.DOCS_DIR / "img"
+SAMPLE_DOCS_DIR = config.ROOT / "data" / "sample_docs"  # git-ignored; see output_dir()
+
+
+def output_dir(sample: bool) -> Path:
+    """Where charts go. Sample-data charts never land in the published docs/ folder.
+
+    Incident 15: a local sample run overwrote the real charts committed by the live refresh.
+    An explicit DOCS_DIR (tests) is always respected.
+    """
+    if sample and "DOCS_DIR" not in os.environ:
+        return SAMPLE_DOCS_DIR
+    return config.DOCS_DIR
+
 
 # Reference palette (validated categorical order) + text and grid inks.
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
@@ -75,6 +88,7 @@ def load() -> dict[str, pd.DataFrame]:
         }
 
 
+OUT_DIR = config.DOCS_DIR  # set in main() via output_dir()
 RATE_LABEL = "Freddie Mac PMMS"  # set in main() from the source the rates were actually loaded from
 
 
@@ -309,8 +323,9 @@ def chart_payment_by_region(d, sample) -> Path:
 
 
 def _save(fig, name: str) -> Path:
-    IMG_DIR.mkdir(parents=True, exist_ok=True)
-    path = IMG_DIR / name
+    img = OUT_DIR / "img"
+    img.mkdir(parents=True, exist_ok=True)
+    path = img / name
     fig.savefig(path)
     plt.close(fig)
     return path
@@ -410,7 +425,7 @@ def build_dashboard(d, sample) -> Path:
     html = TEMPLATE.format(
         banner=banner, as_of=f"{as_of:%B %Y}", rows=rows, figs=json.dumps(payload), snapshot_note=snapshot_note
     )
-    out = config.DOCS_DIR / "index.html"
+    out = OUT_DIR / "index.html"
     out.write_text(html)
     return out
 
@@ -421,7 +436,8 @@ TEMPLATE = (Path(__file__).parent / "dashboard_template.html").read_text()
 def main() -> None:
     d = load()
     sample = bool(len(d["mode"])) and d["mode"].iloc[0, 0] == "sample"
-    global RATE_LABEL
+    global RATE_LABEL, OUT_DIR
+    OUT_DIR = output_dir(sample)
     RATE_LABEL = rate_source_label(d["rate_source"].iloc[:, 0].astype(str).tolist())
     paths = [
         chart_price_growth(d, sample),
@@ -432,7 +448,7 @@ def main() -> None:
         build_dashboard(d, sample),
     ]
     for p in paths:
-        print(f"wrote {p.relative_to(config.ROOT)}")
+        print(f"wrote {p}")
 
 
 if __name__ == "__main__":

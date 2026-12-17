@@ -31,6 +31,11 @@ the same way, because a bug found in review is a failure that just hadn't happen
 | 12 | 2026-12-17 | Real files loaded with `--from-dir` were stamped SAMPLE DATA | Load only knew "sample" or "live" | Third mode, `local` | `tests/test_extract.py::test_from_dir_is_labeled_local_not_sample` |
 | 13 | 2026-12-17 | Some tests could pass while the thing they guard was broken | `pipefail` checked by text search (a comment would pass); timeouts checked by text search (a slow drip still hangs); dbt warnings never asserted; charts never rendered in tests | Parse the workflow YAML; overall per-file download deadline with a behavioral test; end-to-end asserts `WARN=0` and renders charts | `tests/test_workflows.py::test_steps_fail_when_piped_command_fails`, `tests/test_extract.py::test_download_stops_a_slow_drip`, `tests/test_workflows.py::test_commit_step_only_runs_on_main`, `tests/test_end_to_end.py::test_pipeline_end_to_end` |
 | 14 | 2026-12-17 | Docs said things the code didn't back up | Fixture README named the wrong files; README quoted a mutation result without saying which data; chart footer named Freddie Mac even when FRED was used | Corrected the docs; footer names the source actually loaded | `tests/test_charts.py::test_footer_names_the_rate_source_actually_used` |
+| 15 | 2026-12-17 | A local run replaced the real published charts with sample-data charts | Chart output always went to `docs/`, whatever the data mode | Sample-data charts go to a git-ignored scratch folder; a test fails if `docs/` ever contains sample charts | `tests/test_charts.py::test_sample_charts_never_overwrite_published_docs`, `tests/test_charts.py::test_published_docs_are_not_sample_data` |
+| 16 | 2026-12-17 | Live run failed: charted YoY of +365% / −84% (Nashville, 2012) | A review fix filled missing YoY with Redfin's published value, which our checks can't verify and which is noisy in Redfin's earliest months | Charts show only YoY we compute and reconcile; Redfin's value is kept for the reconciliation test, with a warning (recent months only) for anomalies | `transform/models/marts/_marts.yml::yoy_survives_a_missing_month`, `dbt:assert_yoy_matches_redfin` |
+
+Incident 16 was caught by the live run that now follows every code change (added after incident 5):
+the bad values never reached a published chart.
 
 ## Pattern to watch
 
