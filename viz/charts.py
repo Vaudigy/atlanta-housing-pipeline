@@ -106,15 +106,29 @@ def fmt(value, spec: str, prefix: str = "") -> str:
     return f"{prefix}{value:{spec}}"
 
 
-def payments_at_common_month(afford: pd.DataFrame) -> tuple[pd.DataFrame, pd.Timestamp]:
-    """One row per region, all at the same month: the newest month every region has a payment for.
+def payments_at_common_month(
+    afford: pd.DataFrame, max_lag_months: int = 3
+) -> tuple[pd.DataFrame, pd.Timestamp, list[str]]:
+    """One row per region, all at the same month, for a fair comparison.
 
-    Comparing regions at different months would mix in rate and seasonal changes (review finding:
-    Atlanta at September was once ranked against peers at November).
+    1. Regions whose newest payment is more than max_lag_months behind the newest overall are left
+       out and returned as `stale`, so one dead region can't drag the chart back years (incident 18).
+    2. The month is the newest one where EVERY remaining region has a payment, so nobody is silently
+       dropped by a gap (incident 18).
+    Comparing regions at different months mixed in rate and seasonal changes (incident 6).
     """
     have = afford.dropna(subset=["monthly_payment"])
-    common = have.groupby("region").month_start.max().min()
-    return have[have.month_start == common].copy(), pd.Timestamp(common)
+    newest = have.month_start.max()
+    latest_by_region = have.groupby("region").month_start.max()
+    cutoff = newest - pd.DateOffset(months=max_lag_months)
+    stale = sorted(latest_by_region[latest_by_region < cutoff].index)
+    current = have[~have.region.isin(stale)]
+    regions_per_month = current.groupby("month_start").region.nunique()
+    complete = regions_per_month[regions_per_month == current.region.nunique()]
+    common = complete.index.max()
+    rows = current[current.month_start == common].copy()
+    assert rows.region.nunique() == current.region.nunique()
+    return rows, pd.Timestamp(common), stale
 
 
 def _footer(fig, sample: bool, as_of: pd.Timestamp) -> None:
@@ -294,7 +308,7 @@ def chart_affordability(d, sample) -> Path:
 
 
 def chart_payment_by_region(d, sample) -> Path:
-    s, as_of = payments_at_common_month(d["afford"])
+    s, as_of, stale = payments_at_common_month(d["afford"])
     s = s.sort_values("monthly_payment")
     fig, ax = plt.subplots(figsize=(9, 4.8))
     colors = [
@@ -313,7 +327,8 @@ def chart_payment_by_region(d, sample) -> Path:
     ax.text(
         0,
         1.02,
-        "Metros in gray, Atlanta-area counties in light blue, Atlanta metro in blue",
+        "Metros in gray, Atlanta-area counties in light blue, Atlanta metro in blue"
+        + (f". Not shown (no recent data): {', '.join(stale)}" if stale else ""),
         transform=ax.transAxes,
         color=TEXT_2,
         fontsize=10,

@@ -100,6 +100,7 @@ def test_fetch_rates_falls_back_on_wrong_content(monkeypatch, tmp_path):
 
 
 def test_fetch_rates_reports_every_failure(monkeypatch, tmp_path):
+    """Incident 7: when every source is unusable, the error names each one and why."""
     _fake_downloads(monkeypatch, {"https://a": "<html/>", "https://b": extract.requests.ConnectionError("down")})
     with pytest.raises(RuntimeError, match="(?s)https://a.*https://b"):
         extract.fetch_rates(("https://a", "https://b"), tmp_path)
@@ -135,7 +136,7 @@ def test_download_stops_a_slow_drip(monkeypatch, tmp_path):
 
 
 def test_live_run_wiring_without_network(monkeypatch, tmp_path):
-    """Exercise the live code path (not --sample) with downloads stubbed to local sample files."""
+    """Incident 3: exercise the live code path (not --sample), with downloads stubbed to local files."""
     landing = sample_data.write_landing_files(tmp_path / "src")
     freddie = tmp_path / "src" / "freddie.csv"
     freddie.write_text("date,pmms30,pmms15\n1/4/2024,6.62,5.89\n1/11/2024,6.66,5.87\n")

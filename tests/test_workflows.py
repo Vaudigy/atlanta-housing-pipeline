@@ -31,18 +31,19 @@ def _refresh() -> dict:
 
 
 def test_steps_fail_when_piped_command_fails():
-    """`cmd | tee log` would hide cmd's failure without pipefail (checked in config, not comments)."""
+    """Incident 13: `cmd | tee log` hides cmd's failure without pipefail. Checked in parsed config, not text."""
     shell = _refresh()["jobs"]["refresh"]["defaults"]["run"]["shell"]
     assert "-o pipefail" in shell
 
 
 def test_commit_step_only_runs_on_main():
-    """Review: a manual run from another branch must not rebase/push that branch."""
+    """Incident 13: a manual run from another branch must not rebase/push that branch."""
     step = next(s for s in _refresh()["jobs"]["refresh"]["steps"] if s.get("name") == "Commit refreshed charts")
     assert step.get("if") == "github.ref == 'refs/heads/main'"
 
 
 def test_failure_report_covers_every_logged_step():
+    """Incident 8: every step that writes a log must be included in the failure report."""
     steps = _refresh()["jobs"]["refresh"]["steps"]
     report = next(s for s in steps if s.get("if") == "failure()")["run"]
     for log in ("preflight.log", "extract.log", "charts.log"):

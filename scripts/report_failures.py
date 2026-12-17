@@ -59,7 +59,10 @@ def report_dbt() -> int:
 # What counts as "this log shows a failure": the preflight's FAIL lines, Python tracebacks,
 # and error lines. Kept in one place and unit-tested (incident 8 in docs/INCIDENTS.md was a
 # pattern that silently missed the preflight's own messages).
-FAILURE_PATTERN = re.compile(r"^FAIL\b|Traceback \(most recent call last\)|\b\w*Error\b|^make: \*\*\*", re.M)
+# Only real failure markers: a word like "ConnectionError" inside a fallback WARNING line is not one.
+FAILURE_PATTERN = re.compile(
+    r"^FAIL\b|^Traceback \(most recent call last\)|^[\w.]+(?:Error|Exception)\b|^make: \*\*\*", re.M
+)
 
 
 def log_shows_failure(text: str) -> bool:

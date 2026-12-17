@@ -28,7 +28,9 @@ models:
           - in_range:
               arguments: {min_value: -0.75, max_value: 3.0}
               # Only recent months: Redfin's 2012 values (e.g. +365%) would otherwise warn on every run.
-              config: {severity: warn, where: "month_start >= current_date - interval 2 year"}
+              config:
+                severity: warn
+                where: "month_start >= cast('{{ var(\"as_of_date\", run_started_at.strftime(\"%Y-%m-%d\")) }}' as date) - interval 2 year"
       - name: median_sale_price_yoy
         description: >
           Computed here from the monthly series; checked against Redfin's own YoY figure.

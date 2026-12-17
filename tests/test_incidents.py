@@ -1,9 +1,20 @@
-"""Enforces the rule in docs/INCIDENTS.md: every incident lists guards, and every guard exists."""
+"""Enforces the rule in docs/INCIDENTS.md: every incident lists guards, and every guard is real.
+
+"Real" means more than "a function with that name exists" (incident 17: an edit silently didn't
+apply, and the log described checks a test didn't make):
+- pytest guards must exist AND mention the incident number they guard, so the test was written or
+  updated for that incident;
+- dbt unit-test guards must be entries under `unit_tests:` in the YAML (not any `- name:`);
+- dbt data-test guards must be a singular test file or a generic test definition;
+- workflow guards must be a step name in the refresh workflow.
+"""
 
 from __future__ import annotations
 
 import re
 from pathlib import Path
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = ROOT / "docs" / "INCIDENTS.md"
@@ -18,13 +29,28 @@ def _rows() -> list[list[str]]:
     return rows
 
 
+def _guards(cell: str) -> list[str]:
+    return re.findall(r"`([^`]+)`", cell)
+
+
+def _pytest_body(path: Path, func: str) -> str | None:
+    """Source of a top-level test function (or None if it doesn't exist)."""
+    text = path.read_text()
+    m = re.search(rf"^def {re.escape(func)}\(.*?(?=^\S|\Z)", text, re.M | re.S)
+    return m.group(0) if m else None
+
+
+def _mentions_incident(text: str, number: int) -> bool:
+    # "Incident 7", "incidents 5 and 9", "Incidents 6, 7 and 18" ...
+    for m in re.finditer(r"[Ii]ncidents? ((?:\d+(?:, | and | ?/ ?)?)+)", text):
+        if number in {int(n) for n in re.findall(r"\d+", m.group(1))}:
+            return True
+    return False
+
+
 def test_incident_numbers_are_unique_and_sequential():
     numbers = [int(r[0]) for r in _rows()]
     assert numbers == list(range(1, len(numbers) + 1))
-
-
-def _guards(cell: str) -> list[str]:
-    return re.findall(r"`([^`]+)`", cell)
 
 
 def test_log_has_incidents_with_guards():
@@ -34,24 +60,47 @@ def test_log_has_incidents_with_guards():
         assert _guards(row[5]), f"incident {row[0]} lists no guards"
 
 
-def test_every_guard_exists():
-    workflow = (ROOT / ".github" / "workflows" / "pipeline.yml").read_text()
-    dbt_tests = {p.stem for p in (ROOT / "transform" / "tests").rglob("*.sql")}
-    missing = []
-    for row in _rows():
-        for g in _guards(row[5]):
-            if g.startswith("workflow:"):
-                ok = f"name: {g.removeprefix('workflow:')}" in workflow
-            elif g.startswith("dbt:"):
-                ok = g.removeprefix("dbt:") in dbt_tests
-            else:
-                path, _, func = g.partition("::")
-                f = ROOT / path
-                if f.suffix == ".yml":  # dbt unit test
-                    pattern = rf"^\s*- name: {re.escape(func)}\s*$"
-                else:
-                    pattern = rf"^def {re.escape(func)}\("
-                ok = f.exists() and re.search(pattern, f.read_text(), re.M) is not None
-            if not ok:
-                missing.append(f"incident {row[0]}: {g}")
-    assert not missing, "guards listed in docs/INCIDENTS.md that don't exist:\n" + "\n".join(missing)
+def check_guard(guard: str, incident: int) -> str | None:
+    """Return a problem description, or None if the guard is real."""
+    if guard.startswith("workflow:"):
+        workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "pipeline.yml").read_text())
+        names = {s.get("name") for s in workflow["jobs"]["refresh"]["steps"]}
+        return None if guard.removeprefix("workflow:") in names else "no such workflow step"
+    if guard.startswith("dbt:"):
+        name = guard.removeprefix("dbt:")
+        tests = ROOT / "transform" / "tests"
+        found = (tests / f"{name}.sql").exists() or (tests / "generic" / f"{name}.sql").exists()
+        return None if found else "no such dbt test"
+    path, _, func = guard.partition("::")
+    f = ROOT / path
+    if not f.exists():
+        return "file not found"
+    if f.suffix == ".yml":
+        unit_tests = {u["name"]: u for u in (yaml.safe_load(f.read_text()) or {}).get("unit_tests", [])}
+        if func not in unit_tests:
+            return "no such dbt unit test"
+        return None if _mentions_incident(unit_tests[func].get("description", ""), incident) else "doesn't cite it"
+    body = _pytest_body(f, func)
+    if body is None:
+        return "no such test function"
+    return None if _mentions_incident(body, incident) else "doesn't mention this incident"
+
+
+def test_every_guard_exists_and_cites_its_incident():
+    problems = [
+        f"incident {row[0]}: {g} -> {problem}"
+        for row in _rows()
+        for g in _guards(row[5])
+        if (problem := check_guard(g, int(row[0])))
+    ]
+    assert not problems, "guards in docs/INCIDENTS.md that aren't real:\n" + "\n".join(problems)
+
+
+def test_checker_rejects_fake_guards():
+    """Incident 17: the checker itself must fail on the mistakes it exists to catch."""
+    assert check_guard("transform/models/marts/_marts.yml::median_sale_price", 10) == "no such dbt unit test"
+    assert check_guard("tests/test_charts.py::test_does_not_exist", 6) == "no such test function"
+    assert check_guard("tests/test_charts.py::test_missing_values_show_a_dash_not_nan", 2) is not None
+    assert check_guard("dbt:not_a_test", 1) == "no such dbt test"
+    assert check_guard("workflow:Not a step", 1) == "no such workflow step"
+    assert check_guard("tests/test_charts.py::test_missing_values_show_a_dash_not_nan", 11) is None

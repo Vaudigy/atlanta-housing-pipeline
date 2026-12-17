@@ -15,26 +15,53 @@ def test_missing_values_show_a_dash_not_nan():
     assert charts.fmt(2303.4, ",.0f", "$") == "$2,303"
 
 
+def _afford(rows: dict[str, list[tuple[str, float | None]]]) -> pd.DataFrame:
+    return pd.DataFrame(
+        [{"region": r, "month_start": pd.Timestamp(m), "monthly_payment": v} for r, ms in rows.items() for m, v in ms]
+    )
+
+
 def test_payment_comparison_uses_one_month_for_every_region():
     """Incident 6: Atlanta (latest complete month Sep) was ranked against peers at Nov."""
-    afford = pd.DataFrame(
+    afford = _afford(
         {
-            "region": ["Atlanta", "Atlanta", "Atlanta", "Dallas", "Dallas", "Dallas"],
-            "month_start": pd.to_datetime(["2026-09-01", "2026-10-01", "2026-11-01"] * 2),
-            "monthly_payment": [2186, None, 2098, 2100, 2120, 2142],
+            "Atlanta": [("2026-09-01", 2186), ("2026-10-01", None), ("2026-11-01", 2098)],
+            "Dallas": [("2026-09-01", 2100), ("2026-10-01", 2120), ("2026-11-01", 2142)],
         }
     )
-    rows, month = charts.payments_at_common_month(afford)
-    assert month == pd.Timestamp("2026-11-01")
-    assert rows.month_start.nunique() == 1 and set(rows.region) == {"Atlanta", "Dallas"}
+    rows, month, stale = charts.payments_at_common_month(afford)
+    assert month == pd.Timestamp("2026-11-01") and set(rows.region) == {"Atlanta", "Dallas"} and stale == []
 
-    afford.loc[2, "monthly_payment"] = None  # Atlanta now ends at Sep -> everyone compared at Sep
-    rows, month = charts.payments_at_common_month(afford)
-    assert month == pd.Timestamp("2026-09-01") and len(rows) == 2
+
+def test_one_stale_region_cannot_drag_the_chart_back():
+    """Incident 18: a region that stopped in 2023 pulled every region's comparison back to 2023."""
+    afford = _afford(
+        {
+            "Atlanta": [("2026-10-01", 2100), ("2026-11-01", 2098)],
+            "Dallas": [("2026-10-01", 2120), ("2026-11-01", 2142)],
+            "Cobb": [("2023-05-01", 1900), ("2023-06-01", 1910)],
+        }
+    )
+    rows, month, stale = charts.payments_at_common_month(afford)
+    assert month == pd.Timestamp("2026-11-01") and stale == ["Cobb"] and set(rows.region) == {"Atlanta", "Dallas"}
+
+
+def test_a_gap_never_silently_drops_a_region():
+    """Incident 18: Tampa had no September row, so a September comparison quietly left it out."""
+    afford = _afford(
+        {
+            "Atlanta": [("2026-08-01", 1), ("2026-09-01", 2), ("2026-11-01", 3)],
+            "Dallas": [("2026-08-01", 1), ("2026-09-01", 2)],
+            "Tampa": [("2026-08-01", 1), ("2026-10-01", 2)],
+        }
+    )
+    rows, month, stale = charts.payments_at_common_month(afford)
+    assert month == pd.Timestamp("2026-08-01") and stale == []
+    assert set(rows.region) == {"Atlanta", "Dallas", "Tampa"}
 
 
 def test_footer_names_the_rate_source_actually_used():
-    """Review: the footer said 'Freddie Mac' even when the FRED fallback supplied the rates."""
+    """Incident 14: the footer said 'Freddie Mac' even when the FRED fallback supplied the rates."""
     assert charts.rate_source_label(["https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US"]).endswith(
         "via FRED"
     )
@@ -50,6 +77,6 @@ def test_sample_charts_never_overwrite_published_docs(monkeypatch):
 
 
 def test_published_docs_are_not_sample_data():
-    """Whatever is committed in docs/ must come from a real (live or local) run."""
+    """Incident 15: whatever is committed in docs/ must come from a real (live or local) run."""
     html = (charts.config.ROOT / "docs" / "index.html").read_text()
     assert "SAMPLE DATA" not in html
