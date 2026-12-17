@@ -64,6 +64,10 @@ def _region_rows(region: str, rng: np.random.Generator) -> list[dict]:
     season = 1 + 0.03 * np.sin((MONTHS.month.values - 3) / 12 * 2 * np.pi)
     price = base * np.cumprod(1 + _growth_path(rng)) * season
     price = np.round(price / 500) * 500
+    if region == "DeKalb County, GA":
+        # A thin-sales month: real county medians can more than double year over year (seen live: +111%).
+        i = MONTHS.get_loc(pd.Timestamp("2024-03-01"))
+        price[i] = round(price[i - 12] * 2.11 / 500) * 500
     # Listings dry up through the 2020-22 boom, then rebuild after rates jump (smooth curves + noise).
     t = np.arange(len(MONTHS))
     squeeze = 1 / (1 + np.exp(-(t - 17) / 2.5)) - 1 / (1 + np.exp(-(t - 44) / 3))

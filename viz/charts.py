@@ -71,11 +71,40 @@ def load() -> dict[str, pd.DataFrame]:
             "afford": q("select * from marts.mart_affordability_monthly order by region, month_start"),
             "snapshot": q("select * from marts.mart_market_snapshot"),
             "mode": q("select mode from raw.load_audit order by loaded_at desc limit 1"),
+            "rate_source": q("select distinct _source_url from raw.fred_mortgage30"),
         }
 
 
+RATE_LABEL = "Freddie Mac PMMS"  # set in main() from the source the rates were actually loaded from
+
+
+def rate_source_label(urls: list[str]) -> str:
+    """Name the rate source that was really used (Freddie Mac directly, or the FRED fallback)."""
+    if any("stlouisfed" in u for u in urls):
+        return "Freddie Mac PMMS via FRED"
+    return "Freddie Mac PMMS"
+
+
+def fmt(value, spec: str, prefix: str = "") -> str:
+    """Format a number for display; missing values show as an en dash, never 'nan'."""
+    if value is None or pd.isna(value):
+        return "–"
+    return f"{prefix}{value:{spec}}"
+
+
+def payments_at_common_month(afford: pd.DataFrame) -> tuple[pd.DataFrame, pd.Timestamp]:
+    """One row per region, all at the same month: the newest month every region has a payment for.
+
+    Comparing regions at different months would mix in rate and seasonal changes (review finding:
+    Atlanta at September was once ranked against peers at November).
+    """
+    have = afford.dropna(subset=["monthly_payment"])
+    common = have.groupby("region").month_start.max().min()
+    return have[have.month_start == common].copy(), pd.Timestamp(common)
+
+
 def _footer(fig, sample: bool, as_of: pd.Timestamp) -> None:
-    src = "Source: Redfin Data Center (redfin.com/news/data-center); Freddie Mac PMMS via FRED."
+    src = f"Sources: Redfin Data Center (redfin.com/news/data-center), data provided by Redfin; {RATE_LABEL}."
     note = f"Data through {as_of:%b %Y}."
     if sample:
         src = "SAMPLE DATA: synthetic numbers for testing the pipeline, not real market data."
@@ -180,8 +209,19 @@ def chart_supply(d, sample) -> Path:
     a2.axhspan(6, max(7.5, atl.months_of_supply.max() * 1.1), color="#f2f2f2", zorder=0)
     a2.plot(atl.month_start, atl.months_of_supply, color=FOCUS, lw=2)
     a2.set_ylim(0, max(7.5, atl.months_of_supply.max() * 1.1))
-    for y, txt in ((2, "Favors sellers (under 4)"), (5, "Balanced (4–6)"), (6.8, "Favors buyers (over 6)")):
-        a2.text(atl.month_start.min(), y, "  " + txt, va="center", fontsize=8, color=TEXT_2)
+    # Band labels sit just outside the right edge so they never cover the line.
+    top = max(7.5, atl.months_of_supply.max() * 1.1)
+    for y, txt in ((2, "Favors\nsellers"), (5, "Balanced"), ((6 + top) / 2, "Favors\nbuyers")):
+        a2.annotate(
+            txt,
+            (1, y),
+            xycoords=("axes fraction", "data"),
+            xytext=(6, 0),
+            textcoords="offset points",
+            va="center",
+            fontsize=8,
+            color=TEXT_2,
+        )
     a2.set_title("Atlanta: months of supply")
     a2.text(
         0,
@@ -240,7 +280,8 @@ def chart_affordability(d, sample) -> Path:
 
 
 def chart_payment_by_region(d, sample) -> Path:
-    s = d["snapshot"].sort_values("monthly_payment")
+    s, as_of = payments_at_common_month(d["afford"])
+    s = s.sort_values("monthly_payment")
     fig, ax = plt.subplots(figsize=(9, 4.8))
     colors = [
         FOCUS if n in ("Atlanta",) else ("#84b9f3" if lvl == "county" else CONTEXT)
@@ -254,9 +295,7 @@ def chart_payment_by_region(d, sample) -> Path:
     ax.grid(axis="x", visible=True)
     ax.xaxis.set_major_formatter(mtick.FuncFormatter(lambda v, _: f"${v:,.0f}"))
     ax.set_xlim(0, s.monthly_payment.max() * 1.15)
-    as_of = s.as_of_month.max()
-    when = f"{as_of:%B %Y}" if s.as_of_month.nunique() == 1 else "latest complete month per region"
-    ax.set_title(f"Monthly payment on the median home, {when}")
+    ax.set_title(f"Monthly payment on the median home, {as_of:%B %Y}")
     ax.text(
         0,
         1.02,
@@ -344,9 +383,10 @@ def build_dashboard(d, sample) -> Path:
     rows = "".join(
         f"<tr><td>{r.display_name}{' (county)' if r.region_level == 'county' else ''}</td>"
         f"<td>{r.as_of_month:%b %Y}</td>"
-        f"<td>${r.median_sale_price:,.0f}</td><td>{r.median_sale_price_yoy:+.1%}</td>"
-        f"<td>{r.months_of_supply:.1f}</td><td>{r.median_days_on_market:.0f}</td>"
-        f"<td>{r.avg_sale_to_list:.1%}</td><td>{r.market_condition}</td><td>${r.monthly_payment:,.0f}</td></tr>"
+        f"<td>{fmt(r.median_sale_price, ',.0f', '$')}</td><td>{fmt(r.median_sale_price_yoy, '+.1%')}</td>"
+        f"<td>{fmt(r.months_of_supply, '.1f')}</td><td>{fmt(r.median_days_on_market, '.0f')}</td>"
+        f"<td>{fmt(r.avg_sale_to_list, '.1%')}</td><td>{r.market_condition or '–'}</td>"
+        f"<td>{fmt(r.monthly_payment, ',.0f', '$')}</td></tr>"
         for r in table.itertuples()
     )
     as_of = s.as_of_month.max()
@@ -381,6 +421,8 @@ TEMPLATE = (Path(__file__).parent / "dashboard_template.html").read_text()
 def main() -> None:
     d = load()
     sample = bool(len(d["mode"])) and d["mode"].iloc[0, 0] == "sample"
+    global RATE_LABEL
+    RATE_LABEL = rate_source_label(d["rate_source"].iloc[:, 0].astype(str).tolist())
     paths = [
         chart_price_growth(d, sample),
         chart_county_prices(d, sample),

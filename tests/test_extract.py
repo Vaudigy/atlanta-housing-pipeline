@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -60,19 +62,76 @@ def test_parse_rates_rejects_unknown_columns():
         extract.parse_rates("when,value\n2024-01-04,6.62\n")
 
 
-def test_download_first_falls_back(monkeypatch, tmp_path):
-    calls = []
+def _fake_downloads(monkeypatch, bodies: dict):
+    """Stub extract.download: each URL returns its body, or raises it if it's an exception."""
 
     def fake_download(url, dest, force=False):
-        calls.append(url)
-        if "first" in url:
-            raise extract.requests.ConnectionError("timed out")
-        dest.write_text("ok")
+        body = bodies[url]
+        if isinstance(body, Exception):
+            raise body
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(body)
         return dest
 
     monkeypatch.setattr(extract, "download", fake_download)
-    path, used = extract.download_first(("https://first", "https://second"), tmp_path / "r.csv")
-    assert used == "https://second" and calls == ["https://first", "https://second"]
+
+
+def test_fetch_rates_falls_back_on_network_error(monkeypatch, tmp_path):
+    """Incident 2: the first source hung."""
+    _fake_downloads(
+        monkeypatch,
+        {
+            "https://a": extract.requests.ConnectionError("timed out"),
+            "https://b": "DATE,MORTGAGE30US\n2026-12-10,7.23\n",
+        },
+    )
+    df, used = extract.fetch_rates(("https://a", "https://b"), tmp_path)
+    assert used == "https://b" and df["rate_pct"].tolist() == ["7.23"]
+
+
+def test_fetch_rates_falls_back_on_wrong_content(monkeypatch, tmp_path):
+    """Incident 7: a 200 'access denied' page must not end the run when a backup exists."""
+    _fake_downloads(
+        monkeypatch,
+        {"https://a": "<html>access denied</html>", "https://b": "date,pmms30\n12/10/2026,7.23\n"},
+    )
+    df, used = extract.fetch_rates(("https://a", "https://b"), tmp_path)
+    assert used == "https://b" and df["observation_date"].tolist() == ["2026-12-10"]
+
+
+def test_fetch_rates_reports_every_failure(monkeypatch, tmp_path):
+    _fake_downloads(monkeypatch, {"https://a": "<html/>", "https://b": extract.requests.ConnectionError("down")})
+    with pytest.raises(RuntimeError, match="(?s)https://a.*https://b"):
+        extract.fetch_rates(("https://a", "https://b"), tmp_path)
+
+
+def test_download_stops_a_slow_drip(monkeypatch, tmp_path):
+    """Incident 13: per-read timeouts reset on every chunk; the overall cap must still stop the download."""
+    import time
+
+    class SlowResp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def raise_for_status(self):
+            pass
+
+        def iter_content(self, chunk_size):
+            while True:
+                time.sleep(0.02)
+                yield b"x"
+
+    class SlowSession:
+        def get(self, *a, **k):
+            return SlowResp()
+
+    monkeypatch.setattr(extract, "_session", lambda: SlowSession())
+    with pytest.raises(extract.requests.Timeout, match="in total"):
+        extract.download("https://slow", tmp_path / "f.csv", max_seconds=0.1)
+    assert not (tmp_path / "f.csv").exists() and not (tmp_path / "f.csv.part").exists()
 
 
 def test_live_run_wiring_without_network(monkeypatch, tmp_path):
@@ -96,3 +155,21 @@ def test_live_run_wiring_without_network(monkeypatch, tmp_path):
     assert rates["observation_date"].tolist() == ["2024-01-04", "2024-01-11"]
     assert rates["_source_url"].iloc[0] == config.RATE_SOURCES[0]
     assert len(pd.read_parquet(out["redfin_market_tracker"])) > 0
+
+
+def test_from_dir_is_labeled_local_not_sample(monkeypatch, tmp_path):
+    """Incident 12: real files loaded with --from-dir were stamped SAMPLE DATA."""
+    import duckdb
+
+    from pipeline import __main__ as cli
+
+    src = tmp_path / "src"
+    landing = sample_data.write_landing_files(src)
+    for s_ in config.REDFIN_SOURCES:
+        landing[s_.name].rename(src / Path(s_.file_name).name)
+    landing["fred"].rename(src / "mortgage30.csv")
+    monkeypatch.setattr(config, "RAW_DIR", tmp_path / "raw")
+    monkeypatch.setattr(config, "WAREHOUSE_PATH", tmp_path / "wh.duckdb")
+    assert cli.main(["run", "--from-dir", str(src)]) == 0
+    with duckdb.connect(str(tmp_path / "wh.duckdb"), read_only=True) as con:
+        assert {m for (m,) in con.execute("select distinct mode from raw.load_audit").fetchall()} == {"local"}

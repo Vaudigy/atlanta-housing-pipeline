@@ -16,7 +16,7 @@ DATA_DIR = Path(os.getenv("DATA_DIR", ROOT / "data"))
 LANDING_DIR = DATA_DIR / "landing"  # raw files exactly as downloaded
 RAW_DIR = DATA_DIR / "raw"  # filtered, typed-as-text parquet ready to load
 WAREHOUSE_PATH = Path(os.getenv("DUCKDB_PATH", ROOT / "warehouse" / "housing.duckdb"))
-DOCS_DIR = ROOT / "docs"
+DOCS_DIR = Path(os.getenv("DOCS_DIR", ROOT / "docs"))
 
 # Redfin moved its downloads to the "Data Center" layout in mid-2026. The old
 # redfin_market_tracker/*.tsv000.gz files stopped updating and now return 403.

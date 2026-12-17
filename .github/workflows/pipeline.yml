@@ -50,11 +50,10 @@ jobs:
       - name: Report what failed (as readable annotations)
         if: failure()
         run: |
-          for f in preflight.log extract.log charts.log; do
-            if [ -s "$f" ] && grep -qiE "error|traceback|failed" "$f"; then python scripts/report_failures.py log "$f"; fi
-          done
+          python scripts/report_failures.py logs preflight.log extract.log charts.log
           python scripts/report_failures.py dbt || true
       - name: Commit refreshed charts
+        if: github.ref == 'refs/heads/main'   # a manual run from another branch must not push to it
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

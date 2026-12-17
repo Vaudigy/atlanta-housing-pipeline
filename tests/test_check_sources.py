@@ -78,9 +78,3 @@ def test_rates_all_down_is_reported():
     s = FakeSession({u: requests.ConnectionError("down") for u in config.RATE_SOURCES})
     with pytest.raises(check_sources.SourceProblem, match="No mortgage-rate source"):
         check_sources.check_rates(s)
-
-
-def test_download_timeouts_stay_short():
-    """Incident 2: a hung server once held the run for 13 minutes. Keep every timeout bounded."""
-    src = (ROOT / "pipeline" / "extract.py").read_text()
-    assert "timeout=(15, 60)" in src and "read=1" in src

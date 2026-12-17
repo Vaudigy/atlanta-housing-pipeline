@@ -74,7 +74,9 @@ Every build runs these checks. A failing test stops the monthly refresh before a
 
 This contract paid off once already. In mid-2026 Redfin retired its old `redfin_market_tracker/*.tsv000.gz` files (they now return HTTP 403) and moved to a new Data Center layout with different file paths, header names and units. The first live run failed loudly at extract instead of publishing stale or wrong charts. The fix was a header map and unit conversions in staging, and the reconciliation test confirmed the result: computed YoY matches Redfin's published YoY exactly on the new files.
 
-The tests were checked by breaking the logic on purpose: shifting the YoY window by one month fails 731 rows of the reconciliation test, and a wrong rate divisor fails the known-answer test.
+The tests were checked by breaking the logic on purpose: shifting the year-over-year comparison by one month makes the reconciliation test fail (731 rows on the bundled sample data), reverting to the old "12 rows back" logic fails the missing-month unit test, and a wrong rate divisor fails the known-answer test.
+
+An independent AI review of the repo found 9 more issues. All are fixed and logged with their guards in [docs/INCIDENTS.md](docs/INCIDENTS.md) (incidents 6–14).
 
 ## Incidents and guards
 
@@ -126,6 +128,8 @@ docs/                rendered charts and dashboard (served by GitHub Pages)
 - **Filter during extract.** The source files cover every metro or county, so the extractor keeps only the tracked regions before loading.
 - **Sample-data mode.** CI runs the full pipeline offline on generated files that copy the real format (spaced headers with units, `NA` values, percent units, seasonally adjusted rows, extra regions to filter out), so the tests never depend on a third-party server being up.
 - **Payment, not price, for affordability.** Principal + interest on the median home shows how rate moves and price moves combine for a buyer. Taxes and insurance are left out so the number isolates those two.
+- **Same-month rate.** Each month's median *sale* price is paired with that month's average rate. Most buyers lock their rate 30–60 days before closing, so the payment line slightly lags real rate moves. That's a known simplification.
+- **Comparisons use one month.** The payment-by-region chart compares every region at the newest month they all have data for, so rate and seasonal changes don't distort the ranking.
 
 ## Data sources
 

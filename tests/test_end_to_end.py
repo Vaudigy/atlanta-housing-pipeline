@@ -32,7 +32,12 @@ def _run(cmd, env, cwd=ROOT):
 @pytest.mark.skipif(shutil.which("dbt") is None, reason="dbt not installed")
 @pytest.mark.parametrize("source", ["sample", "real"])
 def test_pipeline_end_to_end(tmp_path, source):
-    env = {**os.environ, "DATA_DIR": str(tmp_path / "data"), "DUCKDB_PATH": str(tmp_path / "wh.duckdb")}
+    env = {
+        **os.environ,
+        "DATA_DIR": str(tmp_path / "data"),
+        "DUCKDB_PATH": str(tmp_path / "wh.duckdb"),
+        "DOCS_DIR": str(tmp_path / "docs"),
+    }
     if source == "sample":
         _run([sys.executable, "-m", "pipeline", "run", "--sample"], env)
     else:
@@ -56,6 +61,15 @@ def test_pipeline_end_to_end(tmp_path, source):
             "select count(*) from raw.redfin_market_tracker where region in "
             "('Charlottesville, VA metro area', 'Clayton County, GA', 'Cherokee County, TX')"
         ).fetchone()[0]
+        county_spike = con.execute(
+            "select max(median_sale_price_yoy_computed) from marts.fct_market_monthly where region_level = 'county'"
+        ).fetchone()[0]
+        mode = con.execute("select distinct mode from raw.load_audit").fetchall()
     assert regions == 11
     assert 500 < payments[0] < payments[1] < 10_000
     assert noise == 0
+    assert mode == [("sample",)] if source == "sample" else mode == [("local",)]
+    if source == "sample":
+        # Incident 5/9: a real thin county month went +111% YoY; the sample data carries one so the
+        # county range test is exercised on every run (the real fixture's county rows are too short).
+        assert county_spike > 1.0

@@ -18,6 +18,11 @@ def _rows() -> list[list[str]]:
     return rows
 
 
+def test_incident_numbers_are_unique_and_sequential():
+    numbers = [int(r[0]) for r in _rows()]
+    assert numbers == list(range(1, len(numbers) + 1))
+
+
 def _guards(cell: str) -> list[str]:
     return re.findall(r"`([^`]+)`", cell)
 
@@ -42,7 +47,11 @@ def test_every_guard_exists():
             else:
                 path, _, func = g.partition("::")
                 f = ROOT / path
-                ok = f.exists() and re.search(rf"^def {re.escape(func)}\(", f.read_text(), re.M) is not None
+                if f.suffix == ".yml":  # dbt unit test
+                    pattern = rf"^\s*- name: {re.escape(func)}\s*$"
+                else:
+                    pattern = rf"^def {re.escape(func)}\("
+                ok = f.exists() and re.search(pattern, f.read_text(), re.M) is not None
             if not ok:
                 missing.append(f"incident {row[0]}: {g}")
     assert not missing, "guards listed in docs/INCIDENTS.md that don't exist:\n" + "\n".join(missing)

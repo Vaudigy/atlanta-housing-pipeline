@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     files = extract.run(sample=args.sample, force=args.force, from_dir=args.from_dir)
-    load.run(files, sample=args.sample or args.from_dir is not None)
+    load.run(files, mode="sample" if args.sample else "local" if args.from_dir else "live")
     return 0
 
 

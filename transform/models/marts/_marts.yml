@@ -67,3 +67,29 @@ models:
     columns:
       - name: region
         tests: [unique, not_null]
+
+unit_tests:
+  - name: yoy_survives_a_missing_month
+    description: >
+      Incident 10: year-over-year once used "12 rows back", so one missing month nulled
+      or shifted every later comparison. With March 2025 missing, March 2026 has no
+      year-ago month and falls back to Redfin's value; April 2026 still compares to April 2025.
+    model: fct_market_monthly
+    given:
+      - input: ref('stg_redfin__market_tracker')
+        rows:
+          - {region: "Atlanta, GA metro area", region_level: metro, month_start: 2025-02-01, median_sale_price: 100}
+          - {region: "Atlanta, GA metro area", region_level: metro, month_start: 2025-04-01, median_sale_price: 200}
+          - {region: "Atlanta, GA metro area", region_level: metro, month_start: 2026-02-01, median_sale_price: 150}
+          - {region: "Atlanta, GA metro area", region_level: metro, month_start: 2026-03-01, median_sale_price: 999, median_sale_price_yoy_reported: 0.07}
+          - {region: "Atlanta, GA metro area", region_level: metro, month_start: 2026-04-01, median_sale_price: 250}
+      - input: ref('target_regions')
+        rows:
+          - {region: "Atlanta, GA metro area", region_level: metro, display_name: Atlanta, is_focus: true}
+    expect:
+      rows:
+        - {month_start: 2025-02-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: null}
+        - {month_start: 2025-04-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: null}
+        - {month_start: 2026-02-01, median_sale_price_yoy_computed: 0.5, median_sale_price_yoy: 0.5}
+        - {month_start: 2026-03-01, median_sale_price_yoy_computed: null, median_sale_price_yoy: 0.07}
+        - {month_start: 2026-04-01, median_sale_price_yoy_computed: 0.25, median_sale_price_yoy: 0.25}

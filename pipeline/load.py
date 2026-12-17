@@ -29,11 +29,13 @@ create table if not exists raw.load_audit (
 """
 
 
-def run(parquet_files: dict[str, Path], sample: bool = False) -> None:
+def run(parquet_files: dict[str, Path], mode: str = "live") -> None:
+    """mode: live (downloaded today), local (files from --from-dir), or sample (synthetic)."""
+    if mode not in ("live", "local", "sample"):
+        raise ValueError(f"unknown load mode {mode!r}")
     config.WAREHOUSE_PATH.parent.mkdir(parents=True, exist_ok=True)
     run_id = uuid.uuid4().hex[:12]
     loaded_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    mode = "sample" if sample else "live"
 
     with duckdb.connect(str(config.WAREHOUSE_PATH)) as con:
         con.execute("create schema if not exists raw")

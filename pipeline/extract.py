@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,19 +36,30 @@ def _session() -> requests.Session:
     return session
 
 
-def download(url: str, dest: Path, force: bool = False) -> Path:
-    """Stream a file to disk. Skips the download if today's copy already exists."""
+MAX_DOWNLOAD_SECONDS = 15 * 60  # overall cap per file; per-read timeouts alone can't stop a slow drip
+
+
+def download(url: str, dest: Path, force: bool = False, max_seconds: float = MAX_DOWNLOAD_SECONDS) -> Path:
+    """Stream a file to disk. Skips the download if today's copy already exists.
+
+    Two limits: (15 s connect, 60 s between reads) per request, and max_seconds for the
+    whole file, so a server that trickles bytes slowly can't hold the run open.
+    """
     if dest.exists() and not force:
         log.info("Using cached %s", dest)
         return dest
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     log.info("Downloading %s", url)
+    started = time.monotonic()
     with _session().get(url, stream=True, timeout=(15, 60)) as resp:
         resp.raise_for_status()
         with open(tmp, "wb") as fh:
             for block in resp.iter_content(chunk_size=1 << 20):
                 fh.write(block)
+                if time.monotonic() - started > max_seconds:
+                    tmp.unlink(missing_ok=True)
+                    raise requests.Timeout(f"{url} took longer than {max_seconds:.0f} s in total")
     tmp.replace(dest)  # atomic: a half-written file never looks complete
     log.info("Saved %s (%.1f MB)", dest, dest.stat().st_size / 1e6)
     return dest
@@ -106,15 +118,24 @@ def filter_redfin(path: Path, source: config.RedfinSource) -> pd.DataFrame:
     return df
 
 
-def download_first(urls: tuple[str, ...], dest: Path, force: bool = False) -> tuple[Path, str]:
-    """Try each mirror in order; return the first file that downloads and the URL it came from."""
+def fetch_rates(urls: tuple[str, ...], folder: Path, force: bool = False) -> tuple[pd.DataFrame, str]:
+    """Try each rate source in order until one both downloads AND parses.
+
+    A source can fail by not answering (network error) or by answering with the wrong
+    thing, such as a 200 "access denied" HTML page. Either way, move on to the next one.
+    """
     errors = []
-    for url in urls:
+    for i, url in enumerate(urls):
+        dest = folder / f"rates_source{i}.csv"  # one file per source, so a bad copy is never reused
         try:
-            return download(url, dest, force=force), url
-        except requests.RequestException as exc:
-            log.warning("Could not download %s (%s); trying the next source", url, exc.__class__.__name__)
-            errors.append(f"{url}: {exc}")
+            df = parse_rates(download(url, dest, force=force).read_text(errors="replace"))
+            if df.empty:
+                raise SchemaError("no rows")
+            return df, url
+        except (requests.RequestException, SchemaError, ValueError) as exc:
+            log.warning("Rate source %s unusable (%s: %s); trying the next one", url, type(exc).__name__, exc)
+            errors.append(f"{url}: {type(exc).__name__}: {exc}")
+            dest.unlink(missing_ok=True)
     raise RuntimeError("Every rate source failed:\n" + "\n".join(errors))
 
 
@@ -158,7 +179,6 @@ def run(sample: bool = False, force: bool = False, from_dir: Path | None = None)
     config.RAW_DIR.mkdir(parents=True, exist_ok=True)
     outputs: dict[str, Path] = {}
 
-    rate_url = "local"
     if sample:
         from pipeline import sample_data
 
@@ -171,9 +191,7 @@ def run(sample: bool = False, force: bool = False, from_dir: Path | None = None)
         for src in config.REDFIN_SOURCES:
             dest = config.LANDING_DIR / "redfin" / today / src.file_name.replace("/", "_")
             files[src.name] = download(src.url, dest, force=force)
-        files["fred"], rate_url = download_first(
-            config.RATE_SOURCES, config.LANDING_DIR / "rates" / today / "mortgage30.csv", force
-        )
+        rates, rate_url = fetch_rates(config.RATE_SOURCES, config.LANDING_DIR / "rates" / today, force)
 
     redfin_frames = []
     for src in config.REDFIN_SOURCES:
@@ -183,8 +201,10 @@ def run(sample: bool = False, force: bool = False, from_dir: Path | None = None)
     outputs["redfin_market_tracker"] = config.RAW_DIR / "redfin_market_tracker.parquet"
     redfin.to_parquet(outputs["redfin_market_tracker"], index=False)
 
-    fred = parse_rates(Path(files["fred"]).read_text())
-    fred = _stamp(fred, "sample" if sample else str(files["fred"]) if from_dir else rate_url, run_ts)
+    if sample or from_dir is not None:
+        rates = parse_rates(Path(files["fred"]).read_text())
+        rate_url = "sample" if sample else str(files["fred"])
+    fred = _stamp(rates, rate_url, run_ts)
     outputs["fred_mortgage30"] = config.RAW_DIR / "fred_mortgage30.parquet"
     fred.to_parquet(outputs["fred_mortgage30"], index=False)
 

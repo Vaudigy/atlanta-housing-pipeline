@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 REFRESH = (ROOT / ".github" / "workflows" / "pipeline.yml").read_text()
 
@@ -24,6 +26,24 @@ def test_refresh_runs_after_pipeline_code_changes():
         assert path in REFRESH
 
 
+def _refresh() -> dict:
+    return yaml.safe_load(REFRESH)
+
+
 def test_steps_fail_when_piped_command_fails():
-    """`cmd | tee log` would hide cmd's failure without pipefail."""
-    assert "pipefail" in REFRESH
+    """`cmd | tee log` would hide cmd's failure without pipefail (checked in config, not comments)."""
+    shell = _refresh()["jobs"]["refresh"]["defaults"]["run"]["shell"]
+    assert "-o pipefail" in shell
+
+
+def test_commit_step_only_runs_on_main():
+    """Review: a manual run from another branch must not rebase/push that branch."""
+    step = next(s for s in _refresh()["jobs"]["refresh"]["steps"] if s.get("name") == "Commit refreshed charts")
+    assert step.get("if") == "github.ref == 'refs/heads/main'"
+
+
+def test_failure_report_covers_every_logged_step():
+    steps = _refresh()["jobs"]["refresh"]["steps"]
+    report = next(s for s in steps if s.get("if") == "failure()")["run"]
+    for log in ("preflight.log", "extract.log", "charts.log"):
+        assert log in report

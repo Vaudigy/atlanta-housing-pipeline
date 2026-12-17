@@ -1,7 +1,7 @@
 """Turn a failed run into GitHub annotations anyone can read, without opening the log.
 
     python scripts/report_failures.py dbt      # after a failed `dbt build`
-    python scripts/report_failures.py log FILE # after a failed Python step (last error lines)
+    python scripts/report_failures.py logs FILE...  # annotate each log that shows a failure
 
 Annotations (::error lines) show on the run page and through the public GitHub API,
 so a failure can be diagnosed without signing in or sending screenshots.
@@ -10,6 +10,7 @@ so a failure can be diagnosed without signing in or sending screenshots.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -55,10 +56,27 @@ def report_dbt() -> int:
     return 0
 
 
-def report_log(path: str) -> int:
-    text = Path(path).read_text(errors="replace").strip().splitlines() if Path(path).exists() else []
-    tail = [line for line in text if line.strip()][-8:]
-    _annotate("pipeline step failed", "\n".join(tail) or f"no log at {path}")
+# What counts as "this log shows a failure": the preflight's FAIL lines, Python tracebacks,
+# and error lines. Kept in one place and unit-tested (incident 8 in docs/INCIDENTS.md was a
+# pattern that silently missed the preflight's own messages).
+FAILURE_PATTERN = re.compile(r"^FAIL\b|Traceback \(most recent call last\)|\b\w*Error\b|^make: \*\*\*", re.M)
+
+
+def log_shows_failure(text: str) -> bool:
+    return bool(FAILURE_PATTERN.search(text))
+
+
+def report_logs(paths: list[str]) -> int:
+    for path in paths:
+        p = Path(path)
+        if not p.exists():
+            continue
+        text = p.read_text(errors="replace")
+        if not log_shows_failure(text):
+            continue
+        lines = [line for line in text.splitlines() if line.strip()]
+        fails = [line for line in lines if line.startswith("FAIL")]
+        _annotate(f"{p.stem} failed", "\n".join(fails or lines[-8:]))
     return 0
 
 
@@ -66,6 +84,6 @@ if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
     if sys.argv[1:2] == ["dbt"]:
         sys.exit(report_dbt())
-    if sys.argv[1:2] == ["log"] and len(sys.argv) == 3:
-        sys.exit(report_log(sys.argv[2]))
+    if sys.argv[1:2] == ["logs"]:
+        sys.exit(report_logs(sys.argv[2:]))
     sys.exit(__doc__)

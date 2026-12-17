@@ -32,6 +32,9 @@ payments as (
 )
 
 select
-    *,
-    {{ yoy_change('monthly_payment') }}  as monthly_payment_yoy
-from payments
+    p.*,
+    p.monthly_payment / nullif(year_ago.monthly_payment, 0) - 1  as monthly_payment_yoy
+from payments p
+left join payments year_ago
+    on year_ago.region = p.region
+    and year_ago.month_start = (p.month_start - interval 12 month)::date
