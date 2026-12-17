@@ -1,6 +1,7 @@
 {% test in_range(model, column_name, min_value=none, max_value=none) %}
 -- Fails for non-null values outside [min_value, max_value]. Catches unit mistakes and bad source rows.
-select {{ column_name }}
+-- Returns the whole row so a failure report shows which region and month broke the rule.
+select *
 from {{ model }}
 where {{ column_name }} is not null
   and (

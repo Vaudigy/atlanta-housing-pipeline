@@ -146,17 +146,26 @@ def _stamp(df: pd.DataFrame, source_url: str, run_ts: str) -> pd.DataFrame:
     return df
 
 
-def run(sample: bool = False, force: bool = False) -> dict[str, Path]:
-    """Extract every source and write filtered parquet files to data/raw/."""
+def run(sample: bool = False, force: bool = False, from_dir: Path | None = None) -> dict[str, Path]:
+    """Extract every source and write filtered parquet files to data/raw/.
+
+    sample:   generate synthetic files instead of downloading.
+    from_dir: read already-downloaded files from a folder (named like the source files,
+              plus mortgage30.csv) instead of downloading. Used for tests and backfills.
+    """
     run_ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
     today = run_ts[:10]
     config.RAW_DIR.mkdir(parents=True, exist_ok=True)
     outputs: dict[str, Path] = {}
 
+    rate_url = "local"
     if sample:
         from pipeline import sample_data
 
         files = sample_data.write_landing_files(config.LANDING_DIR / "sample")
+    elif from_dir is not None:
+        files = {src.name: Path(from_dir) / Path(src.file_name).name for src in config.REDFIN_SOURCES}
+        files["fred"] = Path(from_dir) / "mortgage30.csv"
     else:
         files = {}
         for src in config.REDFIN_SOURCES:
@@ -169,13 +178,13 @@ def run(sample: bool = False, force: bool = False) -> dict[str, Path]:
     redfin_frames = []
     for src in config.REDFIN_SOURCES:
         df = filter_redfin(files[src.name], src)
-        redfin_frames.append(_stamp(df, "sample" if sample else src.url, run_ts))
+        redfin_frames.append(_stamp(df, "sample" if sample else str(files[src.name]) if from_dir else src.url, run_ts))
     redfin = pd.concat(redfin_frames, ignore_index=True)
     outputs["redfin_market_tracker"] = config.RAW_DIR / "redfin_market_tracker.parquet"
     redfin.to_parquet(outputs["redfin_market_tracker"], index=False)
 
     fred = parse_rates(Path(files["fred"]).read_text())
-    fred = _stamp(fred, "sample" if sample else rate_url, run_ts)
+    fred = _stamp(fred, "sample" if sample else str(files["fred"]) if from_dir else rate_url, run_ts)
     outputs["fred_mortgage30"] = config.RAW_DIR / "fred_mortgage30.parquet"
     fred.to_parquet(outputs["fred_mortgage30"], index=False)
 

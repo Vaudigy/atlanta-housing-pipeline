@@ -23,10 +23,13 @@ models:
           - in_range:
               arguments: {min_value: 20000, max_value: 5000000}
       - name: median_sale_price_yoy
-        description: Computed here from the monthly series; checked against Redfin's own YoY figure.
+        description: >
+          Computed here from the monthly series; checked against Redfin's own YoY figure.
+          Range is wide on purpose: in thin county months the median can more than double
+          (real case: +111%). The reconciliation test is what proves these values are right.
         tests:
           - in_range:
-              arguments: {min_value: -0.6, max_value: 1.0}
+              arguments: {min_value: -0.75, max_value: 3.0}
       - name: months_of_supply
         tests:
           - in_range:

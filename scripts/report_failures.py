@@ -41,6 +41,11 @@ def report_dbt() -> int:
         if con is not None and relation:
             try:
                 rows = con.execute(f"select * from {relation} limit 5").df()
+                # Show where it broke (region, month) and the column the test name points at.
+                keys = [c for c in ("region", "month_start") if c in rows.columns]
+                named = [c for c in rows.columns if c not in keys and c in name]
+                if keys and named:
+                    rows = rows[keys + named[-1:]]
                 lines.append("First failing rows:")
                 lines.append(rows.to_string(index=False, max_colwidth=40))
             except duckdb.Error as exc:  # the failures table may not exist for errors

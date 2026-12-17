@@ -45,7 +45,7 @@ flowchart LR
 | Extract | Python, `requests`, `pandas` | Streams Redfin's large regional CSVs to disk, then filters them in 250K-row chunks so memory stays flat. Maps Redfin's spaced headers (`MEDIAN SALE PRICE NSA ($)`) to warehouse names and checks that required columns exist before loading anything. |
 | Load | DuckDB | Replaces the raw tables in one transaction and writes a row per table to `raw.load_audit` (run id, row count, mode, timestamp). Refuses to continue on a 0-row load. |
 | Transform | dbt (dbt-duckdb) | Staging → intermediate → marts, with the tracked regions kept in a dbt seed that the extractor also reads, so the two can never drift apart. |
-| Test | dbt tests, pytest | 28 data tests on every build plus 9 Python tests (unit + full end-to-end run). |
+| Test | dbt tests, pytest | Data tests on every build; Python tests for each step, a preflight source check, and end-to-end runs on both sample data and real Redfin rows. |
 | Orchestrate | GitHub Actions | CI on every push (lint, tests, full pipeline on sample data). Monthly scheduled refresh on real data that commits the new charts. |
 | Serve | Matplotlib, Plotly | Static charts for this README and a self-contained HTML dashboard. |
 
@@ -75,6 +75,10 @@ Every build runs these checks. A failing test stops the monthly refresh before a
 This contract paid off once already. In mid-2026 Redfin retired its old `redfin_market_tracker/*.tsv000.gz` files (they now return HTTP 403) and moved to a new Data Center layout with different file paths, header names and units. The first live run failed loudly at extract instead of publishing stale or wrong charts. The fix was a header map and unit conversions in staging, and the reconciliation test confirmed the result: computed YoY matches Redfin's published YoY exactly on the new files.
 
 The tests were checked by breaking the logic on purpose: shifting the YoY window by one month fails 731 rows of the reconciliation test, and a wrong rate divisor fails the known-answer test.
+
+## Incidents and guards
+
+Every failure gets a permanent check that would catch it next time. See [docs/INCIDENTS.md](docs/INCIDENTS.md). A test fails the build if any guard listed there goes missing. Failed runs publish the failing test and the exact rows (region and month) as GitHub annotations.
 
 ## Charts
 
