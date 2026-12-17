@@ -76,11 +76,11 @@ This contract paid off once already. In mid-2026 Redfin retired its old `redfin_
 
 The tests were checked by breaking the logic on purpose: shifting the year-over-year comparison by one month makes the reconciliation test fail (731 rows on the bundled sample data), reverting to the old "12 rows back" logic fails the missing-month unit test, and a wrong rate divisor fails the known-answer test.
 
-An independent AI review of the repo found 9 more issues. All are fixed and logged with their guards in [docs/INCIDENTS.md](docs/INCIDENTS.md) (incidents 6–14).
+An independent AI review of the repo (three passes) found more issues. All are fixed and logged with their guards in [docs/INCIDENTS.md](docs/INCIDENTS.md) (incidents 6–20).
 
 ## Incidents and guards
 
-Every failure gets a permanent check that would catch it next time. See [docs/INCIDENTS.md](docs/INCIDENTS.md). A test fails the build if any guard listed there goes missing. Failed runs publish the failing test and the exact rows (region and month) as GitHub annotations.
+Every failure gets a permanent check that would catch it next time. See [docs/INCIDENTS.md](docs/INCIDENTS.md). A test fails the build if a listed guard is missing, switched off, asserts nothing, or doesn't cite its incident. The code was also reviewed by an independent AI in three passes; everything it confirmed is logged there too. Failed runs publish the failing test and the exact rows (region and month) as GitHub annotations.
 
 ## Charts
 

@@ -60,6 +60,22 @@ def test_a_gap_never_silently_drops_a_region():
     assert set(rows.region) == {"Atlanta", "Dallas", "Tampa"}
 
 
+def test_odd_histories_never_crash_the_chart():
+    """Incident 20: no shared month, an all-NaN region, or an empty table crashed the refresh."""
+    import pytest
+
+    no_shared = _afford({"A": [("2026-10-01", 1), ("2026-11-01", 2)], "B": [("2026-09-01", 1)]})
+    rows, month, stale = charts.payments_at_common_month(no_shared)
+    assert len(rows) == 1 and stale and month in (pd.Timestamp("2026-11-01"), pd.Timestamp("2026-09-01"))
+
+    all_nan = _afford({"A": [("2026-11-01", 2)], "B": [("2026-11-01", None)]})
+    rows, month, stale = charts.payments_at_common_month(all_nan)
+    assert set(rows.region) == {"A"} and stale == ["B"]  # B is named, not silently dropped
+
+    with pytest.raises(ValueError, match="nothing to compare"):
+        charts.payments_at_common_month(_afford({"A": [("2026-11-01", None)]}))
+
+
 def test_footer_names_the_rate_source_actually_used():
     """Incident 14: the footer said 'Freddie Mac' even when the FRED fallback supplied the rates."""
     assert charts.rate_source_label(["https://fred.stlouisfed.org/graph/fredgraph.csv?id=MORTGAGE30US"]).endswith(

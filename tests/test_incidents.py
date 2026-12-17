@@ -83,6 +83,18 @@ def check_guard(guard: str, incident: int) -> str | None:
     body = _pytest_body(f, func)
     if body is None:
         return "no such test function"
+    # A switched-off or assertion-free test guards nothing (incident 20).
+    lines = f.read_text().splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith(f"def {func}("))
+    decorators = []
+    for line in reversed(lines[:start]):
+        if not line.startswith("@"):
+            break
+        decorators.append(line)
+    if any(re.search(r"\.(skip|skipif|xfail)\b", d) for d in decorators):
+        return "is skipped or xfail"
+    if not re.search(r"\bassert\b|pytest\.raises|pytest\.fail", body):
+        return "asserts nothing"
     return None if _mentions_incident(body, incident) else "doesn't mention this incident"
 
 
@@ -104,3 +116,22 @@ def test_checker_rejects_fake_guards():
     assert check_guard("dbt:not_a_test", 1) == "no such dbt test"
     assert check_guard("workflow:Not a step", 1) == "no such workflow step"
     assert check_guard("tests/test_charts.py::test_missing_values_show_a_dash_not_nan", 11) is None
+
+
+def test_checker_rejects_disabled_or_empty_guards(tmp_path, monkeypatch):
+    """Incident 20: a skipped test, or one that asserts nothing, passed as a guard."""
+    fake = ROOT / "tests" / "_tmp_fake_guards.py"
+    fake.write_text(
+        "import pytest\n\n\n"
+        "@pytest.mark.skip\n"
+        "def test_skipped():\n"
+        '    """Incident 7."""\n'
+        "    assert True\n\n\n"
+        "def test_no_assert():\n"
+        '    x = "see incident 7"\n'
+    )
+    try:
+        assert check_guard("tests/_tmp_fake_guards.py::test_skipped", 7) == "is skipped or xfail"
+        assert check_guard("tests/_tmp_fake_guards.py::test_no_assert", 7) == "asserts nothing"
+    finally:
+        fake.unlink()

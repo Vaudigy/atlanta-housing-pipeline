@@ -118,17 +118,30 @@ def payments_at_common_month(
     Comparing regions at different months mixed in rate and seasonal changes (incident 6).
     """
     have = afford.dropna(subset=["monthly_payment"])
+    if have.empty:
+        raise ValueError("no region has a monthly payment; nothing to compare")
     newest = have.month_start.max()
-    latest_by_region = have.groupby("region").month_start.max()
+    latest_by_region = have.groupby("region").month_start.max().reindex(afford.region.unique())
     cutoff = newest - pd.DateOffset(months=max_lag_months)
-    stale = sorted(latest_by_region[latest_by_region < cutoff].index)
+    # Regions with no payment at all (NaT) are stale too, and get named on the chart (incident 20).
+    stale = sorted(r for r, m in latest_by_region.items() if pd.isna(m) or m < cutoff)
     current = have[~have.region.isin(stale)]
-    regions_per_month = current.groupby("month_start").region.nunique()
-    complete = regions_per_month[regions_per_month == current.region.nunique()]
+    while True:
+        months = current.groupby("month_start").region.nunique()
+        complete = months[months == current.region.nunique()]
+        if not complete.empty:
+            break
+        # No month shared by every region: drop the region with the fewest months in common with the
+        # others, name it, and retry, instead of crashing the refresh (incident 20).
+        overlap = {
+            r: current[current.month_start.isin(g.month_start)].region.nunique() for r, g in current.groupby("region")
+        }
+        worst = min(overlap, key=lambda r: (overlap[r], r))
+        stale.append(worst)
+        current = current[current.region != worst]
     common = complete.index.max()
     rows = current[current.month_start == common].copy()
-    assert rows.region.nunique() == current.region.nunique()
-    return rows, pd.Timestamp(common), stale
+    return rows, pd.Timestamp(common), sorted(stale)
 
 
 def _footer(fig, sample: bool, as_of: pd.Timestamp) -> None:

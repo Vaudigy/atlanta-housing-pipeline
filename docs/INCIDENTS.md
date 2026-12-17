@@ -2,7 +2,9 @@
 
 **Rule: every failure gets a guard.** When something breaks, the fix is not done until a check exists
 that would catch the same problem next time. Each row below names its guards, and
-`tests/test_incidents.py` fails the build if a guard listed here doesn't exist.
+`tests/test_incidents.py` fails the build if a listed guard is missing, is switched off (skip/xfail),
+asserts nothing, or doesn't cite its incident. (It checks that guards exist and are live; whether each
+one truly catches its bug was verified by breaking the code on purpose and by the independent review.)
 
 Guards are written as `path::test_name` (pytest, or a dbt unit test in a `.yml` file), `dbt:test_name`
 (a dbt data test), or `workflow:step name` (a step in `.github/workflows/pipeline.yml`).
@@ -36,6 +38,7 @@ the same way, because a bug found in review is a failure that just hadn't happen
 | 17 | 2026-12-17 | The log claimed end-to-end checks (no warnings, charts render, no "nan") that didn't exist | An edit script's find-and-replace silently matched nothing (the same failure as incident 3); the guard checker only checked that a test *name* existed; once added, `WARN=0` would also have started failing on its own in January as the fixed test data aged | End-to-end test rewritten as one test per promise; checker now requires each pytest guard to cite its incident and parses dbt unit tests from YAML; tests pin "today" (`as_of_date`) so date-based checks don't drift | `tests/test_incidents.py::test_checker_rejects_fake_guards`, `tests/test_end_to_end.py::test_dbt_build_has_no_errors_or_warnings` |
 | 18 | 2026-12-17 | The payment chart could jump back years, or drop a region silently | Common month was "the oldest of each region's newest month" (one dead region drags everyone back), and a region with a gap at that month vanished | Regions more than 3 months behind are left out and named on the chart; the month is the newest one where every remaining region has data; a dbt warning flags stale regions | `tests/test_charts.py::test_one_stale_region_cannot_drag_the_chart_back`, `tests/test_charts.py::test_a_gap_never_silently_drops_a_region`, `dbt:assert_every_region_is_current` |
 | 19 | 2026-12-17 | (Caught in review) a handled rate-source fallback would add a misleading error annotation next to a real failure | The failure pattern matched any word ending in "Error", including inside a WARNING line; also `pyyaml` was used by tests but not pinned | Pattern only matches real failure markers at the start of a line; `pyyaml` pinned | `tests/test_report_failures.py::test_fallback_warning_is_not_a_failure` |
+| 20 | 2026-12-17 | (Caught in review, third pass) odd region histories could crash the chart step; an all-missing region vanished unnamed; the guard checker accepted skipped or assertion-free tests | Chart code assumed a shared month always exists; stale list was built after dropping empty regions; checker looked only at names and incident mentions | Chart drops and names the least-overlapping region until a shared month exists, names all-missing regions, and gives a clear error when nothing is left; checker rejects skip/xfail and assertion-free guards | `tests/test_charts.py::test_odd_histories_never_crash_the_chart`, `tests/test_incidents.py::test_checker_rejects_disabled_or_empty_guards` |
 
 Incident 16 was caught by the live run that now follows every code change (added after incident 5):
 the bad values never reached a published chart. Incidents 17 and 18 were caught by a second pass of the
